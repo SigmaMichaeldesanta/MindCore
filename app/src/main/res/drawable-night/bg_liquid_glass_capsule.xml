@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Specular rim light (brighter on top edge like Liquid Glass) -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="34dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#28FFFFFF"
+                android:centerColor="#14FFFFFF"
+                android:startColor="#4AFFFFFF" />
+        </shape>
+    </item>
+    <!-- Inner frosted dark glass fill -->
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="33dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#D6161619"
+                android:startColor="#DE242428" />
+        </shape>
+    </item>
+</layer-list>

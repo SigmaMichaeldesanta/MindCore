@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_models_section_title">AI Models</string>
+    <string name="ai_endpoint_name_label">Endpoint name</string>
+    <string name="ai_endpoint_name_hint">OpenRouter, Gemini Cloud, or Custom Proxy</string>
+    <string name="ai_api_key_label">API key</string>
+    <string name="ai_api_key_hint">Encrypted with Android Keystore</string>
+    <string name="ai_urls_box_title">Endpoint &amp; /v1/chat/completions URL</string>
+    <string name="ai_base_url_label">Base URL (models discovery)</string>
+    <string name="ai_base_url_hint">https://openrouter.ai/api/v1</string>
+    <string name="ai_chat_url_label">Chat completions URL (/v1/chat/completions)</string>
+    <string name="ai_chat_url_hint">https://openrouter.ai/api/v1/chat/completions</string>
+    <string name="ai_urls_format_hint">Appends /chat/completions to Base URL. Gemini OpenAI path: https://generativelanguage.googleapis.com/v1beta/openai</string>
+    <string name="ai_billing_tier_label">Account billing tier (fallback when endpoint omits pricing)</string>
+    <string name="ai_billing_tier_free">Free Tier Key</string>
+    <string name="ai_billing_tier_paid">Paid Billing Key</string>
+    <string name="ai_fetch_models_button">Fetch / Refresh Models</string>
+    <string name="ai_fetch_status_idle">Enter API key and Base URL to fetch models</string>
+    <string name="ai_fetch_status_loading">Fetching models</string>
+    <string name="ai_model_selector_label">Selected model</string>
+    <string name="ai_model_selector_placeholder_disabled">Fetch models with a valid key to select</string>
+    <string name="ai_model_selector_placeholder_ready">Tap to choose a model</string>
+    <string name="ai_hold_sensitive_title">Hold sensitive screenshots</string>
+    <string name="ai_hold_sensitive_subtitle">Pause cloud upload when OCR detects OTPs, cards, or PINs</string>
+    <string name="ai_model_picker_title">Choose AI model</string>
+    <string name="ai_model_picker_search_hint">Search models by ID or name</string>
+    <string name="ai_model_picker_empty">No matching models</string>
+    <string name="ai_model_vision_cd">Supports vision input</string>
+    <string name="settings_theme_label">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_dark">Dark Mode</string>
+    <string name="settings_theme_light">Light Mode</string>
+    <string name="settings_material_you_title">Material You</string>
+    <string name="settings_material_you_subtitle">Adapt app colors from your wallpaper palette</string>
+    <string name="settings_material_you_unavailable">Requires Android 12 or newer</string>
+</resources>

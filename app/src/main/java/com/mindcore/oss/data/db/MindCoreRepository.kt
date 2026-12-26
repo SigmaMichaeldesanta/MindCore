@@ -1,0 +1,709 @@
+package com.mindcore.oss.data.db
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+
+class MindCoreRepository private constructor(context: Context) {
+
+    private val dbHelper = MindCoreDbHelper(context.applicationContext)
+
+    private fun readableDb(): SQLiteDatabase = dbHelper.readableDatabase
+    private fun writableDb(): SQLiteDatabase = dbHelper.writableDatabase
+
+    // -------------------------------------------------------------------------
+    // Screenshots CRUD & Pipeline State
+    // -------------------------------------------------------------------------
+
+    @Synchronized
+    fun insertScreenshot(
+        filePath: String,
+        capturedAt: Long = System.currentTimeMillis(),
+        sourcePackage: String? = null,
+        processingTier: Int = TIER_OCR_ONLY,
+        processingStatus: String = STATUS_PENDING,
+        errorMessage: String? = null,
+        ocrText: String = "",
+        title: String = "",
+        summary: String = "",
+        category: String = "other",
+        tags: String = "",
+        detectedDatetime: String? = null,
+        reminderSnippet: String = "",
+        todoItemsJson: String = ""
+    ): Long {
+        val existing = getScreenshotByFilePath(filePath)
+        if (existing != null) {
+            return existing.id
+        }
+        val values = ContentValues().apply {
+            put("file_path", filePath)
+            put("captured_at", capturedAt)
+            put("source_package", sourcePackage)
+            put("processing_tier", processingTier)
+            put("processing_status", processingStatus)
+            put("error_message", errorMessage)
+            put("ocr_text", ocrText)
+            put("title", title)
+            put("summary", summary)
+            put("category", category)
+            put("tags", tags)
+            put("detected_datetime", detectedDatetime)
+            put("reminder_snippet", reminderSnippet)
+            put("todo_items_json", todoItemsJson)
+        }
+        return writableDb().insertOrThrow(MindCoreDbHelper.TABLE_SCREENSHOTS, null, values)
+    }
+
+    fun getScreenshotById(id: Long): ScreenshotEntity? {
+        readableDb().rawQuery(
+            "SELECT * FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE id = ? LIMIT 1",
+            arrayOf(id.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.toScreenshotEntity() else null
+        }
+    }
+
+    fun getScreenshotByFilePath(filePath: String): ScreenshotEntity? {
+        readableDb().rawQuery(
+            "SELECT * FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE file_path = ? LIMIT 1",
+            arrayOf(filePath)
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.toScreenshotEntity() else null
+        }
+    }
+
+    fun getAllScreenshots(): List<ScreenshotEntity> {
+        val list = mutableListOf<ScreenshotEntity>()
+        readableDb().rawQuery(
+            "SELECT * FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} ORDER BY captured_at DESC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(cursor.toScreenshotEntity())
+            }
+        }
+        return list
+    }
+
+    fun getScreenshotsByStatus(status: String): List<ScreenshotEntity> {
+        val list = mutableListOf<ScreenshotEntity>()
+        readableDb().rawQuery(
+            "SELECT * FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE processing_status = ? ORDER BY captured_at DESC",
+            arrayOf(status)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(cursor.toScreenshotEntity())
+            }
+        }
+        return list
+    }
+
+    fun getScreenshotsByTier(tier: Int): List<ScreenshotEntity> {
+        val list = mutableListOf<ScreenshotEntity>()
+        readableDb().rawQuery(
+            "SELECT * FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE processing_tier = ? ORDER BY captured_at DESC",
+            arrayOf(tier.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(cursor.toScreenshotEntity())
+            }
+        }
+        return list
+    }
+
+    @Synchronized
+    fun updateProcessingState(
+        id: Long,
+        processingTier: Int,
+        processingStatus: String,
+        errorMessage: String? = null
+    ) {
+        val values = ContentValues().apply {
+            put("processing_tier", processingTier)
+            put("processing_status", processingStatus)
+            put("error_message", errorMessage)
+        }
+        writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    @Synchronized
+    fun updateStatus(
+        id: Long,
+        processingStatus: String,
+        errorMessage: String? = null
+    ) {
+        val values = ContentValues().apply {
+            put("processing_status", processingStatus)
+            put("error_message", errorMessage)
+        }
+        writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    @Synchronized
+    fun updateOcrResult(
+        id: Long,
+        ocrText: String,
+        processingTier: Int,
+        processingStatus: String,
+        errorMessage: String? = null
+    ) {
+        val values = ContentValues().apply {
+            put("ocr_text", ocrText)
+            put("processing_tier", processingTier)
+            put("processing_status", processingStatus)
+            put("error_message", errorMessage)
+        }
+        writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    @Synchronized
+    fun updateAiEnrichment(
+        id: Long,
+        title: String,
+        summary: String,
+        category: String,
+        tags: String,
+        detectedDatetime: String?,
+        reminderSnippet: String = "",
+        todoItemsJson: String = "",
+        processingTier: Int = TIER_CLOUD_VERIFIED,
+        processingStatus: String = STATUS_COMPLETED,
+        errorMessage: String? = null
+    ) {
+        val values = ContentValues().apply {
+            put("title", title)
+            put("summary", summary)
+            put("category", category)
+            put("tags", tags)
+            put("detected_datetime", detectedDatetime)
+            put("reminder_snippet", reminderSnippet)
+            put("todo_items_json", todoItemsJson)
+            put("processing_tier", processingTier)
+            put("processing_status", processingStatus)
+            put("error_message", errorMessage)
+        }
+        writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    @Synchronized
+    fun updateTodoItems(id: Long, todoItemsJson: String) {
+        val values = ContentValues().apply {
+            put("todo_items_json", todoItemsJson)
+        }
+        writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    @Synchronized
+    fun deleteScreenshot(id: Long): Boolean {
+        val rows = writableDb().delete(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+        return rows > 0
+    }
+
+    // -------------------------------------------------------------------------
+    // Weighted BM25 FTS5 Search
+    // -------------------------------------------------------------------------
+
+    @Volatile
+    private var ftsMode: MindCoreDbHelper.FtsMode? = null
+
+    private fun resolveFtsMode(db: SQLiteDatabase): MindCoreDbHelper.FtsMode {
+        return ftsMode ?: dbHelper.getFtsMode(db).also { ftsMode = it }
+    }
+
+    private fun tokenizeQuery(rawQuery: String): List<String> {
+        return NON_ALNUM_REGEX.replace(rawQuery, " ")
+            .trim()
+            .split(WHITESPACE_REGEX)
+            .filter { it.isNotEmpty() }
+    }
+
+    fun sanitizeFtsQuery(rawQuery: String): String {
+        val tokens = tokenizeQuery(rawQuery)
+        if (tokens.isEmpty()) return ""
+        return tokens.joinToString(" ") { token ->
+            if (token in FTS_RESERVED_KEYWORDS) "\"$token\"*" else "$token*"
+        }
+    }
+
+    fun searchScreenshots(query: String): List<ScreenshotEntity> {
+        val tokens = tokenizeQuery(query)
+        val sanitizedQuery = sanitizeFtsQuery(query)
+        if (tokens.isEmpty() || sanitizedQuery.isEmpty()) return emptyList()
+
+        val db = readableDb()
+        val results = mutableListOf<ScreenshotEntity>()
+        val lowerTokens = tokens.map { it.lowercase() }
+
+        return when (resolveFtsMode(db)) {
+            MindCoreDbHelper.FtsMode.FTS5 -> {
+                val sql = """
+                    SELECT s.*
+                    FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} fts
+                    JOIN ${MindCoreDbHelper.TABLE_SCREENSHOTS} s ON s.id = fts.rowid
+                    WHERE ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} MATCH ?
+                    ORDER BY bm25(${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS}, 10.0, 8.0, 4.0, 1.0) ASC, s.captured_at DESC
+                """.trimIndent()
+
+                db.rawQuery(sql, arrayOf(sanitizedQuery)).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        results.add(cursor.toScreenshotEntity())
+                    }
+                }
+                results
+            }
+
+            MindCoreDbHelper.FtsMode.FTS4 -> {
+                // FTS4 fallback: MATCH via docid and rank in Kotlin with identical 10.0 / 8.0 / 4.0 / 1.0 field weights
+                val sql = """
+                    SELECT s.*
+                    FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} fts
+                    JOIN ${MindCoreDbHelper.TABLE_SCREENSHOTS} s ON s.id = fts.docid
+                    WHERE ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} MATCH ?
+                """.trimIndent()
+
+                db.rawQuery(sql, arrayOf(sanitizedQuery)).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        results.add(cursor.toScreenshotEntity())
+                    }
+                }
+
+                results.sortedWith(
+                    compareByDescending<ScreenshotEntity> { scoreEntity(it, lowerTokens) }
+                        .thenByDescending { it.capturedAt }
+                )
+            }
+
+            MindCoreDbHelper.FtsMode.NONE -> {
+                // Universal LIKE fallback when SQLite lacks FTS3/FTS4/FTS5 modules
+                val clauses = tokens.joinToString(" AND ") {
+                    "(title LIKE ? OR tags LIKE ? OR summary LIKE ? OR ocr_text LIKE ?)"
+                }
+                val args = Array(tokens.size * 4) { idx -> "%${tokens[idx / 4]}%" }
+                val sql = """
+                    SELECT *
+                    FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS}
+                    WHERE $clauses
+                """.trimIndent()
+
+                db.rawQuery(sql, args).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        results.add(cursor.toScreenshotEntity())
+                    }
+                }
+
+                results.sortedWith(
+                    compareByDescending<ScreenshotEntity> { scoreEntity(it, lowerTokens) }
+                        .thenByDescending { it.capturedAt }
+                )
+            }
+        }
+    }
+
+    private fun scoreEntity(entity: ScreenshotEntity, lowerTokens: List<String>): Double {
+        var score = 0.0
+        val titleLower = entity.title.lowercase()
+        val tagsLower = entity.tags.lowercase()
+        val summaryLower = entity.summary.lowercase()
+        val ocrLower = entity.ocrText.lowercase()
+        for (token in lowerTokens) {
+            if (titleLower.contains(token)) score += 10.0
+            if (tagsLower.contains(token)) score += 8.0
+            if (summaryLower.contains(token)) score += 4.0
+            if (ocrLower.contains(token)) score += 1.0
+        }
+        return score
+    }
+
+    // -------------------------------------------------------------------------
+    // Collections & Collection Items
+    // -------------------------------------------------------------------------
+
+    @Synchronized
+    fun createCollection(name: String, description: String = ""): Long {
+        val trimmedName = name.trim()
+        require(trimmedName.isNotEmpty()) { "Collection name must not be blank" }
+
+        val existing = getCollectionByName(trimmedName)
+        if (existing != null) {
+            return existing.id
+        }
+        val values = ContentValues().apply {
+            put("name", trimmedName)
+            put("description", description.trim())
+            put("created_at", System.currentTimeMillis())
+        }
+        return writableDb().insertOrThrow(MindCoreDbHelper.TABLE_COLLECTIONS, null, values)
+    }
+
+    fun getCollectionById(id: Long): CollectionEntity? {
+        readableDb().rawQuery(
+            """
+            SELECT c.id, c.name, c.description, c.created_at,
+                   (SELECT COUNT(*) FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci WHERE ci.collection_id = c.id) AS item_count
+            FROM ${MindCoreDbHelper.TABLE_COLLECTIONS} c
+            WHERE c.id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(id.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val colId = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+            return CollectionEntity(
+                id = colId,
+                name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
+                description = cursor.getString(cursor.getColumnIndexOrThrow("description")),
+                createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                itemCount = cursor.getInt(cursor.getColumnIndexOrThrow("item_count")),
+                coverPaths = getCoverPathsForCollection(colId)
+            )
+        }
+    }
+
+    fun getCollectionByName(name: String): CollectionEntity? {
+        readableDb().rawQuery(
+            """
+            SELECT c.id, c.name, c.description, c.created_at,
+                   (SELECT COUNT(*) FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci WHERE ci.collection_id = c.id) AS item_count
+            FROM ${MindCoreDbHelper.TABLE_COLLECTIONS} c
+            WHERE c.name = ? COLLATE NOCASE
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(name.trim())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val colId = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+            return CollectionEntity(
+                id = colId,
+                name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
+                description = cursor.getString(cursor.getColumnIndexOrThrow("description")),
+                createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                itemCount = cursor.getInt(cursor.getColumnIndexOrThrow("item_count")),
+                coverPaths = getCoverPathsForCollection(colId)
+            )
+        }
+    }
+
+    fun getAllCollections(): List<CollectionEntity> {
+        val list = mutableListOf<CollectionEntity>()
+        readableDb().rawQuery(
+            """
+            SELECT c.id, c.name, c.description, c.created_at,
+                   (SELECT COUNT(*) FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci WHERE ci.collection_id = c.id) AS item_count
+            FROM ${MindCoreDbHelper.TABLE_COLLECTIONS} c
+            ORDER BY c.created_at DESC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val colId = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                list.add(
+                    CollectionEntity(
+                        id = colId,
+                        name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
+                        description = cursor.getString(cursor.getColumnIndexOrThrow("description")),
+                        createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                        itemCount = cursor.getInt(cursor.getColumnIndexOrThrow("item_count")),
+                        coverPaths = getCoverPathsForCollection(colId)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getAllCollectionNames(): List<String> {
+        val names = mutableListOf<String>()
+        readableDb().rawQuery(
+            "SELECT name FROM ${MindCoreDbHelper.TABLE_COLLECTIONS} ORDER BY created_at DESC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                names.add(cursor.getString(0))
+            }
+        }
+        return names
+    }
+
+    @Synchronized
+    fun deleteCollection(id: Long): Boolean {
+        val rows = writableDb().delete(
+            MindCoreDbHelper.TABLE_COLLECTIONS,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+        return rows > 0
+    }
+
+    @Synchronized
+    fun assignScreenshotToCollection(
+        collectionId: Long,
+        screenshotId: Long,
+        assignedBy: String = ASSIGNED_BY_AI
+    ) {
+        val values = ContentValues().apply {
+            put("collection_id", collectionId)
+            put("screenshot_id", screenshotId)
+            put("assigned_by", assignedBy)
+            put("added_at", System.currentTimeMillis())
+        }
+        val conflictAlgorithm = if (assignedBy == ASSIGNED_BY_USER) {
+            SQLiteDatabase.CONFLICT_REPLACE
+        } else {
+            SQLiteDatabase.CONFLICT_IGNORE
+        }
+        writableDb().insertWithOnConflict(
+            MindCoreDbHelper.TABLE_COLLECTION_ITEMS,
+            null,
+            values,
+            conflictAlgorithm
+        )
+    }
+
+    @Synchronized
+    fun assignScreenshotToCollectionsByName(
+        screenshotId: Long,
+        collectionNames: List<String>,
+        assignedBy: String = ASSIGNED_BY_AI
+    ) {
+        if (collectionNames.isEmpty()) return
+        val db = writableDb()
+        db.beginTransaction()
+        try {
+            for (name in collectionNames) {
+                val col = getCollectionByName(name) ?: continue
+                assignScreenshotToCollection(col.id, screenshotId, assignedBy)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    @Synchronized
+    fun removeScreenshotFromCollection(collectionId: Long, screenshotId: Long): Boolean {
+        val rows = writableDb().delete(
+            MindCoreDbHelper.TABLE_COLLECTION_ITEMS,
+            "collection_id = ? AND screenshot_id = ?",
+            arrayOf(collectionId.toString(), screenshotId.toString())
+        )
+        return rows > 0
+    }
+
+    fun getCollectionsForScreenshot(screenshotId: Long): List<CollectionEntity> {
+        val list = mutableListOf<CollectionEntity>()
+        readableDb().rawQuery(
+            """
+            SELECT c.id, c.name, c.description, c.created_at,
+                   (SELECT COUNT(*) FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci2 WHERE ci2.collection_id = c.id) AS item_count
+            FROM ${MindCoreDbHelper.TABLE_COLLECTIONS} c
+            JOIN ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci ON ci.collection_id = c.id
+            WHERE ci.screenshot_id = ?
+            ORDER BY ci.added_at DESC
+            """.trimIndent(),
+            arrayOf(screenshotId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val colId = cursor.getLong(cursor.getColumnIndexOrThrow("id"))
+                list.add(
+                    CollectionEntity(
+                        id = colId,
+                        name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
+                        description = cursor.getString(cursor.getColumnIndexOrThrow("description")),
+                        createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                        itemCount = cursor.getInt(cursor.getColumnIndexOrThrow("item_count")),
+                        coverPaths = getCoverPathsForCollection(colId)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getCollectionMembershipsForScreenshot(screenshotId: Long): List<ScreenshotCollectionMembership> {
+        val list = mutableListOf<ScreenshotCollectionMembership>()
+        readableDb().rawQuery(
+            """
+            SELECT c.id AS collection_id, c.name AS collection_name, ci.assigned_by, ci.added_at
+            FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci
+            JOIN ${MindCoreDbHelper.TABLE_COLLECTIONS} c ON c.id = ci.collection_id
+            WHERE ci.screenshot_id = ?
+            ORDER BY ci.added_at DESC
+            """.trimIndent(),
+            arrayOf(screenshotId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    ScreenshotCollectionMembership(
+                        collectionId = cursor.getLong(cursor.getColumnIndexOrThrow("collection_id")),
+                        collectionName = cursor.getString(cursor.getColumnIndexOrThrow("collection_name")),
+                        assignedBy = cursor.getString(cursor.getColumnIndexOrThrow("assigned_by")),
+                        addedAt = cursor.getLong(cursor.getColumnIndexOrThrow("added_at"))
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getScreenshotsInCollection(collectionId: Long): List<ScreenshotEntity> {
+        val list = mutableListOf<ScreenshotEntity>()
+        readableDb().rawQuery(
+            """
+            SELECT s.*
+            FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} s
+            JOIN ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci ON ci.screenshot_id = s.id
+            WHERE ci.collection_id = ?
+            ORDER BY s.captured_at DESC
+            """.trimIndent(),
+            arrayOf(collectionId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(cursor.toScreenshotEntity())
+            }
+        }
+        return list
+    }
+
+    // -------------------------------------------------------------------------
+    // Retroactive Categorization Metadata Query (Text-Only)
+    // -------------------------------------------------------------------------
+
+    fun getAnalyzedMetadataSummaries(
+        limit: Int = 500,
+        offset: Int = 0
+    ): List<ScreenshotMetadataSummary> {
+        val list = mutableListOf<ScreenshotMetadataSummary>()
+        readableDb().rawQuery(
+            """
+            SELECT id, title, summary, category, tags
+            FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS}
+            WHERE processing_tier >= 0
+              AND processing_status = ?
+              AND (title != '' OR summary != '' OR tags != '')
+            ORDER BY captured_at DESC
+            LIMIT ? OFFSET ?
+            """.trimIndent(),
+            arrayOf(STATUS_COMPLETED, limit.toString(), offset.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    ScreenshotMetadataSummary(
+                        id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
+                        title = cursor.getString(cursor.getColumnIndexOrThrow("title")),
+                        summary = cursor.getString(cursor.getColumnIndexOrThrow("summary")),
+                        category = cursor.getString(cursor.getColumnIndexOrThrow("category")),
+                        tags = cursor.getString(cursor.getColumnIndexOrThrow("tags"))
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    private fun getCoverPathsForCollection(collectionId: Long): List<String> {
+        val paths = mutableListOf<String>()
+        readableDb().rawQuery(
+            """
+            SELECT s.file_path
+            FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} s
+            JOIN ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} ci ON ci.screenshot_id = s.id
+            WHERE ci.collection_id = ?
+            ORDER BY ci.added_at DESC
+            LIMIT 3
+            """.trimIndent(),
+            arrayOf(collectionId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                paths.add(cursor.getString(0))
+            }
+        }
+        return paths
+    }
+
+    private fun Cursor.toScreenshotEntity(): ScreenshotEntity {
+        val sourcePkgIdx = getColumnIndexOrThrow("source_package")
+        val errIdx = getColumnIndexOrThrow("error_message")
+        val dtIdx = getColumnIndexOrThrow("detected_datetime")
+        val snippetIdx = getColumnIndex("reminder_snippet")
+        val todoIdx = getColumnIndex("todo_items_json")
+        return ScreenshotEntity(
+            id = getLong(getColumnIndexOrThrow("id")),
+            filePath = getString(getColumnIndexOrThrow("file_path")),
+            capturedAt = getLong(getColumnIndexOrThrow("captured_at")),
+            sourcePackage = if (isNull(sourcePkgIdx)) null else getString(sourcePkgIdx),
+            processingTier = getInt(getColumnIndexOrThrow("processing_tier")),
+            processingStatus = getString(getColumnIndexOrThrow("processing_status")),
+            errorMessage = if (isNull(errIdx)) null else getString(errIdx),
+            ocrText = getString(getColumnIndexOrThrow("ocr_text")),
+            title = getString(getColumnIndexOrThrow("title")),
+            summary = getString(getColumnIndexOrThrow("summary")),
+            category = getString(getColumnIndexOrThrow("category")),
+            tags = getString(getColumnIndexOrThrow("tags")),
+            detectedDatetime = if (isNull(dtIdx)) null else getString(dtIdx),
+            reminderSnippet = if (snippetIdx >= 0 && !isNull(snippetIdx)) getString(snippetIdx) else "",
+            todoItemsJson = if (todoIdx >= 0 && !isNull(todoIdx)) getString(todoIdx) else ""
+        )
+    }
+
+    companion object {
+        const val TIER_HELD_SENSITIVE = -1
+        const val TIER_OCR_ONLY = 0
+        const val TIER_CLOUD_VERIFIED = 2
+
+        const val STATUS_PENDING = "PENDING"
+        const val STATUS_PROCESSING = "PROCESSING"
+        const val STATUS_COMPLETED = "COMPLETED"
+        const val STATUS_FAILED = "FAILED"
+
+        const val ASSIGNED_BY_AI = "AI"
+        const val ASSIGNED_BY_USER = "USER"
+
+        private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}_]+")
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val FTS_RESERVED_KEYWORDS = setOf("AND", "OR", "NOT", "NEAR")
+
+        @Volatile
+        private var instance: MindCoreRepository? = null
+
+        fun getInstance(context: Context): MindCoreRepository {
+            return instance ?: synchronized(this) {
+                instance ?: MindCoreRepository(context).also { instance = it }
+            }
+        }
+    }
+}

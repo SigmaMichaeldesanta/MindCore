@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Processing Status & Retry -->
+    <string name="status_pending">Queued for AI</string>
+    <string name="status_processing">Analyzing</string>
+    <string name="status_held_sensitive">Held (Sensitive)</string>
+    <string name="status_failed">Analysis Failed</string>
+    <string name="status_cloud_verified">AI Verified</string>
+    <string name="status_analyzed_short">Analyzed</string>
+    <string name="status_ocr_ready_short">OCR ready</string>
+    <string name="status_processing_short">Analyzing</string>
+    <string name="status_held_short">Held</string>
+    <string name="status_failed_short">Failed</string>
+    <string name="retry_banner_title">%1$d screenshot(s) failed cloud analysis</string>
+    <string name="action_retry_failed">Retry Failed</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_analyze_anyway">Analyze Anyway</string>
+    <string name="action_reanalyze_ai">Re-analyze with AI</string>
+    <string name="resending_to_ai_toast">Resending to AI</string>
+    <string name="retry_enqueued_toast">Re-queued for cloud analysis</string>
+    <string name="analyze_anyway_toast">Released sensitive hold and queued for analysis</string>
+
+    <!-- Memory Detail -->
+    <string name="label_detected_datetime">Detected Date/Time: %1$s</string>
+    <string name="label_ocr_text">Extracted OCR Text</string>
+    <string name="action_copy_ocr">Copy</string>
+    <string name="ocr_copied_toast">OCR text copied to clipboard</string>
+    <string name="ocr_empty_placeholder">No text detected in this screenshot</string>
+    <string name="label_collections">Collections</string>
+    <string name="action_add_to_collection">+ Add to Collection</string>
+    <string name="no_collections_assigned">Not in any collection yet</string>
+    <string name="select_collection_title">Add to Collection</string>
+    <string name="no_collections_available">No collections yet — create one in Collections</string>
+    <string name="collection_badge_ai">AI</string>
+    <string name="collection_badge_user">You</string>
+    <string name="added_to_collection_toast">Added to %1$s</string>
+    <string name="removed_from_collection_toast">Removed from %1$s</string>
+
+    <!-- Search -->
+    <string name="search_no_results">No matching memories found</string>
+
+    <!-- Multi-select & Delete -->
+    <string name="selection_count">%1$d selected</string>
+    <string name="action_select_all">Select all</string>
+    <string name="action_delete">Delete</string>
+    <string name="deleted_memories_toast">Deleted %1$d memory(s)</string>
+
+    <!-- Collections & Retroactive Sync -->
+    <string name="collection_memory_count">%1$d memories</string>
+    <string name="collection_retroactive_started">Created \"%1$s\" — scanning past screenshots</string>
+    <string name="collection_retroactive_helper">Past screenshots are matched automatically using text-only AI</string>
+    <string name="collection_empty_memories">No screenshots in this collection yet</string>
+    <string name="collection_name_required">Please enter a collection name</string>
+    <string name="collection_already_exists">A collection with this name already exists</string>
+    <string name="action_close">Close</string>
+    <string name="tab_reminders">Reminders</string>
+    <string name="nav_memories">Memories</string>
+    <string name="upcoming_reminders_title">Upcoming Reminders</string>
+    <string name="reminders_empty">No upcoming reminders yet</string>
+    <string name="action_view_all">See All</string>
+    <string name="search_bar_placeholder">Search OCR text, tickets, notes</string>
+    <string name="tap_to_zoom_preview">Tap to zoom preview</string>
+
+    <!-- Plus / Upload Image / Audio Tile / To-Do List / Chat -->
+    <string name="action_upload_or_add">Add to MindCore</string>
+    <string name="plus_sheet_title">Add to MindCore</string>
+    <string name="action_upload_image">Upload image</string>
+    <string name="action_upload_image_subtitle">Pick a photo, note, or shopping list to scan</string>
+    <string name="action_record_voice_memo">Record voice memo</string>
+    <string name="action_record_voice_memo_subtitle">Record speech and let AI transcribe it</string>
+    <string name="action_create_collection_subtitle">Organize related screenshots and memos</string>
+    <string name="upload_image_saved_toast">Image uploaded — analyzing</string>
+    <string name="upload_image_failed_toast">Could not import selected image</string>
+
+    <string name="label_todo_list">To-Do List</string>
+    <string name="todo_progress_format">%1$d / %2$d done</string>
+    <string name="label_transcript">Transcript</string>
+    <string name="label_voice_memo">Voice Memo</string>
+    <string name="action_play_audio">Play</string>
+    <string name="action_pause_audio">Pause</string>
+
+    <string name="voice_capture_title">Voice Memo</string>
+    <string name="voice_capture_hint_recording">Recording… Speak naturally and tap Save when done</string>
+    <string name="voice_capture_hint_permission">Microphone permission is needed to record audio notes</string>
+    <string name="voice_capture_grant_permission">Allow Mic</string>
+    <string name="voice_capture_save">Save</string>
+    <string name="voice_capture_saved_toast">Saved voice memo — transcribing with AI</string>
+    <string name="voice_capture_too_short">Recording too short</string>
+    <string name="voice_capture_failed">Could not start audio recording</string>
+    <string name="thinking_trace_label">Thinking process</string>
+    <string name="chat_searching_status">Searching memories…</string>
+</resources>

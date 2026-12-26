@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Semantic Design Tokens -->
+    <attr name="msColorBackground" format="color" />
+    <attr name="msColorBackgroundWithCard" format="color" />
+    <attr name="msColorBackgroundElevated" format="color" />
+    <attr name="msColorCard" format="color" />
+    <attr name="msColorLabelPrimary" format="color" />
+    <attr name="msColorLabelSecondary" format="color" />
+    <attr name="msColorLabelTertiary" format="color" />
+    <attr name="msColorDivider" format="color" />
+    <attr name="msColorAccent" format="color" />
+
+    <!-- SweepGradientOutlineView -->
+    <declare-styleable name="SweepGradientOutlineView">
+        <attr name="android:radius" />
+        <attr name="outlineWidth" format="dimension" />
+    </declare-styleable>
+</resources>

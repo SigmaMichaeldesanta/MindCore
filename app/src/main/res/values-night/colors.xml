@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Dark Mode System Semantics -->
+    <color name="ms_color_blue">#0A84FF</color>
+    <color name="ms_color_blue_30">#409CFF</color>
+    <color name="ms_color_orange">#FF9F0A</color>
+    <color name="ms_color_orange_add">#FF9F0A</color>
+    <color name="ms_color_yellow">#FF9F0A</color>
+    <color name="ms_color_green">#30D158</color>
+    <color name="ms_color_red">#FF453A</color>
+
+    <!-- Surfaces & Grouped Layers -->
+    <color name="ms_color_background">#000000</color>
+    <color name="ms_color_background_with_card">#000000</color>
+    <color name="ms_color_background_elevated">#2C2C2E</color>
+    <color name="ms_color_background_elevated_with_card">#1C1C1E</color>
+    <color name="ms_color_card">#1C1C1E</color>
+    <color name="ms_color_card_pressed">#2C2C2E</color>
+    <color name="ms_color_toolbar_bg">#1C1C1E</color>
+    <color name="ms_color_memory_detail_bg">#000000</color>
+    <color name="ms_color_recommend_card_bg">#1C1C1E</color>
+    <color name="ms_color_conversation_search_bg">#000000</color>
+    <color name="ms_color_search_bar_surface">#1C1C1E</color>
+    <color name="ms_color_input_bg">#2C2C2E</color>
+
+    <!-- Text & Separator Hierarchy -->
+    <color name="ms_color_label_primary">#FFFFFF</color>
+    <color name="ms_color_label_secondary">#8E8E93</color>
+    <color name="ms_color_label_secondary_variant">#8E8E93</color>
+    <color name="ms_color_label_tertiary">#8E8E93</color>
+    <color name="ms_color_label_quaternary">#3DFFFFFF</color>
+    <color name="ms_color_divider">#38383A</color>
+    <color name="ms_color_detail_divider">#38383A</color>
+
+    <!-- Chips, Tags & Containers -->
+    <color name="ms_chip_checked_bg">#0A84FF</color>
+    <color name="ms_chip_checked_text">#FFFFFF</color>
+    <color name="ms_chip_unchecked_bg">#1C1C1E</color>
+    <color name="ms_chip_unchecked_text">#8E8E93</color>
+    <color name="ms_tag_bg">#2C2C2E</color>
+    <color name="ms_tag_bg_selected">#3A3A3C</color>
+    <color name="ms_tag_text">#FFFFFF</color>
+
+    <!-- Legacy Accents -->
+    <color name="ms_mood_start">#FFADA0</color>
+    <color name="ms_mood_mid">#C0ADFF</color>
+    <color name="ms_mood_end">#FFFFFF</color>
+
+    <color name="ms_deep_think_bg_selected">#1F0A84FF</color>
+    <color name="ms_deep_think_stroke">#38383A</color>
+    <color name="ms_deep_think_text">#FFFFFF</color>
+    <color name="ms_deep_think_text_selected">#409CFF</color>
+    <color name="ms_schedule_item_bg">#140A84FF</color>
+    <color name="ms_todo_item_bg">#26FF9F0A</color>
+
+    <!-- Collection Borders & Pastels -->
+    <color name="ms_collection_border">#38383A</color>
+    <color name="ms_collection_empty_blue">#1E2A3A</color>
+    <color name="ms_collection_empty_green">#1C2B22</color>
+    <color name="ms_collection_empty_pink">#312024</color>
+    <color name="ms_collection_empty_yellow">#2D2719</color>
+
+    <!-- Thumbnail & Overlay -->
+    <color name="ms_header_img_border">#38383A</color>
+    <color name="ms_header_wave_tint">#00000000</color>
+    <color name="ms_chat_ask_bubble">#0A84FF</color>
+    <color name="ms_alarm_pill_bg">#26FF9F0A</color>
+</resources>

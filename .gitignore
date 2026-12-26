@@ -1,0 +1,43 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+
+# Gradle files
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Local configuration & SDK paths
+local.properties
+.env
+.env.*
+keystore.properties
+google-services.json
+
+# Signing keys & certificates
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# IDE files
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Logs & local device test artifacts
+logcat*.txt
+*.log
+model_benchmark_results.md
+
+# OS generated files
+.DS_Store
+Thumbs.db
