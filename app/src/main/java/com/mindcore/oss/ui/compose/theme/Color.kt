@@ -4,7 +4,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-// Light Scheme (Fallback: Green) — Stitch mindcore_home_light_mode palette
+// Light Scheme (Fallback: Green)
 val LightPrimary = Color(0xFF1E6B43)
 val LightOnPrimary = Color(0xFFFFFFFF)
 val LightPrimaryContainer = Color(0xFFB8F3CC)
@@ -40,7 +40,7 @@ val LightOnError = Color(0xFFFFFFFF)
 val LightErrorContainer = Color(0xFFFFDAD6)
 val LightOnErrorContainer = Color(0xFF410002)
 
-// Dark Scheme (Fallback: Green) — Stitch mindcore_home palette
+// Dark Scheme (Fallback: Green)
 val DarkPrimary = Color(0xFF96D5A7)
 val DarkOnPrimary = Color(0xFF00391D)
 val DarkPrimaryContainer = Color(0xFF2E6A45)

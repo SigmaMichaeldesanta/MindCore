@@ -189,7 +189,7 @@ fun MindCoreChip(
 }
 
 /**
- * Filled memory/reminder feed card per spec:
+ * Filled memory/reminder feed card:
  * minHeight = 188.dp, 20.dp corners, 164.dp trailing image/placeholder,
  * titleMedium headline, bodyMedium summary, optional bottom-left slot (e.g. date/time chip),
  * and optional multi-select border/check badge.
@@ -476,7 +476,7 @@ fun MindCoreFilterChip(
 }
 
 /**
- * Filled collection card per spec:
+ * Filled collection card:
  * minHeight = 188.dp, 20.dp corners, 164.dp LEADING image/placeholder,
  * collection title, description, bottom-right "{count} Memories" chip.
  */

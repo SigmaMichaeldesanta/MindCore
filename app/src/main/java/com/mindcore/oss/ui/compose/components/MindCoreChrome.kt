@@ -407,7 +407,7 @@ fun MindCorePillActionButton(
 }
 
 /**
- * Stitch pill search bar: 56.dp tall on surfaceContainerHigh with leading search icon,
+ * Pill search bar: 56.dp tall on surfaceContainerHigh with leading search icon,
  * optional clear button, and optional trailing icon slot (e.g., mic).
  */
 @Composable
@@ -484,7 +484,7 @@ fun MindCoreSearchBar(
 }
 
 /**
- * Floating M3 Expressive multi-select dock matching Stitch `mindcore_memories_multi_select_mode`.
+ * Floating M3 Expressive multi-select dock.
  * Hovering pill toolbar `16.dp` above bottom edge with `16.dp` horizontal margins,
  * `surfaceContainerHighest` container (adapts cleanly to Light, Dark, and Dynamic Material You
  * without a harsh inverted slab in dark mode), `primaryContainer` count pill, Select All,

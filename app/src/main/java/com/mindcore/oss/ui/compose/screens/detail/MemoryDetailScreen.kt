@@ -775,7 +775,7 @@ fun MemoryDetailScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     memory.tags.forEach { tag ->
-                                        // Read-only, non-clickable tag chips per spec
+                                        // Read-only, non-clickable tag chips
                                         MindCoreChip(
                                             label = tag,
                                             onClick = null,

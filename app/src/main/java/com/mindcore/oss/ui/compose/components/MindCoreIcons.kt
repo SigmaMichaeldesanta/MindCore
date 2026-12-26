@@ -83,7 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
- * Rounded Material icon catalog matching every icon specified in the MindCore spec.
+ * Rounded Material icon catalog for MindCore.
  * Backed by Material vector icons (`Icons.Rounded.*`) for crisp scaling on Android 11+
  * with zero extra multi-megabyte font bloat.
  */
@@ -137,7 +137,7 @@ object MindCoreIcons {
     val Psychology: ImageVector = Icons.Rounded.Psychology
     val Stop: ImageVector = Icons.Rounded.Stop
 
-    // Additional Stitch UI icons
+    // Additional UI icons
     val CalendarToday: ImageVector = Icons.Rounded.CalendarToday
     val Schedule: ImageVector = Icons.Rounded.Schedule
     val FilterList: ImageVector = Icons.Rounded.FilterList

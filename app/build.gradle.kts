@@ -81,7 +81,7 @@ dependencies {
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.cardview:cardview:1.0.0")
 
-    // Iteration 1: ML Kit OCR, WorkManager, EncryptedSharedPreferences, OkHttp, Coroutines, Lifecycle
+    // OCR, WorkManager, EncryptedSharedPreferences, OkHttp, Coroutines, Lifecycle
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

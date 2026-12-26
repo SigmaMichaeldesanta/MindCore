@@ -141,8 +141,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 /**
- * MindCore Settings screen built with Material 3 Expressive components matching Stitch
- * (`mindcore_settings` & `mindcore_settings_light_mode`).
+ * MindCore Settings screen built with Material 3 Expressive components.
  *
  * Performance architecture:
  * - Granular `LazyColumn` items with stable `key` and semantic `contentType`.
@@ -1627,7 +1626,7 @@ private fun LocalAiSectionCard(
                     shape = fieldShape
                 )
 
-                // Stitch-style selected model summary card
+                // Selected model summary card
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = colorScheme.surfaceContainerLowest,

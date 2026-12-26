@@ -3,7 +3,7 @@ package com.mindcore.oss.ai
 import com.mindcore.oss.data.db.ScreenshotMetadataSummary
 
 /**
- * Closed set of screenshot categories required by the Iteration 1 Cloud Vision AI contract.
+ * Supported screenshot categories returned by vision analysis backends.
  */
 enum class ScreenshotCategory(val wireValue: String) {
     SHOPPING("shopping"),
@@ -49,7 +49,7 @@ class AiHttpException(
 ) : Exception(message)
 
 /**
- * Abstraction for screenshot analysis and collection matching so Iteration 2 can plug in local models.
+ * Abstraction for screenshot analysis and collection matching across cloud and local backends.
  */
 interface ScreenshotAiAnalyzer {
     suspend fun analyzeScreenshot(

@@ -57,7 +57,7 @@ fun SectionHeading(
 /**
  * Responsive Settings section container:
  * fillMaxWidth, wrapContentHeight, 28.dp corners, 16.dp padding.
- * Defaults to primaryContainer / onPrimaryContainer per Stitch Settings spec;
+ * Defaults to primaryContainer / onPrimaryContainer;
  * callers can override containerColor/contentColor for tonal surface groupings.
  */
 @Composable

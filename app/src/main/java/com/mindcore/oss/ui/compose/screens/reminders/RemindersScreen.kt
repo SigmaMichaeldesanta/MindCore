@@ -203,7 +203,7 @@ fun RemindersScreen(
                 }
             )
 
-            // Segmented Pill Tab Row matching Stitch design
+            // Segmented pill tab row
             ReminderSegmentedTabs(
                 selectedTab = uiState.selectedTab,
                 onSelectTab = viewModel::selectTab,
@@ -289,7 +289,7 @@ fun RemindersScreen(
                                 Modifier
                             }
 
-                            ReminderStitchCard(
+                            ReminderCard(
                                 item = item,
                                 onClick = { onOpenMemory(item.memoryId, false) },
                                 onToggleAlarm = {
@@ -706,7 +706,7 @@ private fun ReminderSectionHeader(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReminderStitchCard(
+private fun ReminderCard(
     item: ReminderUiItem,
     onClick: () -> Unit,
     onToggleAlarm: () -> Unit,
