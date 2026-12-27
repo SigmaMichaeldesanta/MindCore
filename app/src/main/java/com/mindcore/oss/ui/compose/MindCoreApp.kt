@@ -2,16 +2,25 @@ package com.mindcore.oss.ui.compose
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,27 +34,38 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.components.MindCoreNavigationBar
 import com.mindcore.oss.ui.compose.components.rememberHideOnScrollState
 import com.mindcore.oss.ui.compose.navigation.MindCoreDestination
 import com.mindcore.oss.ui.compose.navigation.UiThemeMode
 import com.mindcore.oss.ui.compose.screens.collections.CollectionsScreen
+import com.mindcore.oss.ui.compose.screens.collections.CollectionsViewModel
+import com.mindcore.oss.ui.compose.screens.conversation.ConversationScreen
+import com.mindcore.oss.ui.compose.screens.conversation.ConversationViewModel
 import com.mindcore.oss.ui.compose.screens.detail.FullscreenImageViewer
 import com.mindcore.oss.ui.compose.screens.detail.MemoryDetailScreen
 import com.mindcore.oss.ui.compose.screens.home.HomeScreen
+import com.mindcore.oss.ui.compose.screens.home.HomeViewModel
 import com.mindcore.oss.ui.compose.screens.reminders.RemindersScreen
+import com.mindcore.oss.ui.compose.screens.reminders.RemindersViewModel
+import com.mindcore.oss.ui.compose.screens.search.SearchScreen
 import com.mindcore.oss.ui.compose.screens.settings.SettingsScreen
 import com.mindcore.oss.ui.compose.theme.MindCoreTheme
 import com.mindcore.oss.ui.compose.theme.rememberReducedMotionEnabled
 
 private sealed interface MindCoreRoute {
     data object TopLevel : MindCoreRoute
+    data object Search : MindCoreRoute
+    data object Conversation : MindCoreRoute
     data class MemoryDetail(
         val memoryId: String,
         val isNewlyAnalyzed: Boolean = false
@@ -57,6 +77,9 @@ private sealed interface MindCoreRoute {
     ) : MindCoreRoute
 }
 
+private val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+private val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
 @OptIn(
     ExperimentalSharedTransitionApi::class,
     ExperimentalMaterial3ExpressiveApi::class
@@ -66,13 +89,13 @@ fun MindCoreApp(
     initialDestination: MindCoreDestination = MindCoreDestination.Memories,
     initialMemoryId: String? = null,
     initialMemoryNewlyAnalyzed: Boolean = false,
-    onOpenChat: () -> Unit,
-    onOpenSearch: () -> Unit,
     onRecordVoiceMemo: () -> Unit,
     onUploadImage: () -> Unit,
     dataRefreshTrigger: Int = 0,
     newlyCapturedMemoryId: String? = null,
-    onConsumedNewCapture: () -> Unit = {}
+    onConsumedNewCapture: () -> Unit = {},
+    externalStatusMessage: String? = null,
+    onConsumeExternalStatus: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -83,6 +106,9 @@ fun MindCoreApp(
     var dynamicThemeEnabled by remember {
         mutableStateOf(ThemePreferences.isMaterialYouEnabled(context))
     }
+    var oledBlackEnabled by remember {
+        mutableStateOf(ThemePreferences.isOledBlackEnabled(context))
+    }
 
     // Keep live theme state synced if a standalone Activity updated ThemePreferences.
     DisposableEffect(lifecycleOwner) {
@@ -90,6 +116,7 @@ fun MindCoreApp(
             if (event == Lifecycle.Event.ON_RESUME) {
                 themeMode = UiThemeMode.fromThemeMode(ThemePreferences.getThemeMode(context))
                 dynamicThemeEnabled = ThemePreferences.isMaterialYouEnabled(context)
+                oledBlackEnabled = ThemePreferences.isOledBlackEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -98,7 +125,8 @@ fun MindCoreApp(
 
     MindCoreTheme(
         themeMode = themeMode,
-        dynamicThemeEnabled = dynamicThemeEnabled
+        dynamicThemeEnabled = dynamicThemeEnabled,
+        oledBlackEnabled = oledBlackEnabled
     ) {
         val reducedMotion = rememberReducedMotionEnabled()
 
@@ -119,6 +147,9 @@ fun MindCoreApp(
                 currentRoute as? MindCoreRoute.MemoryDetail
             )
         }
+        var detailReturnRoute by remember {
+            mutableStateOf<MindCoreRoute>(MindCoreRoute.TopLevel)
+        }
 
         // Shared hide-on-scroll state for Home, Settings, and Memory Detail.
         val homeHideOnScrollState = rememberHideOnScrollState()
@@ -127,21 +158,48 @@ fun MindCoreApp(
         var isHomeSelectionMode by remember { mutableStateOf(false) }
         var settingsOverlayVisible by remember { mutableStateOf(false) }
 
+        // The tab host stays mounted underneath every overlay route, so its ViewModels,
+        // list scroll position, and tab state survive opening and closing a memory card.
+        val homeViewModel: HomeViewModel = viewModel()
+        val remindersViewModel: RemindersViewModel = viewModel()
+        val collectionsViewModel: CollectionsViewModel = viewModel()
+        val homeListState: LazyListState = rememberLazyListState()
+
+        var previousRoute by remember { mutableStateOf<MindCoreRoute?>(null) }
+        LaunchedEffect(currentRoute) {
+            val previous = previousRoute
+            previousRoute = currentRoute
+            // Returning to the tab host: refresh tab data that may have been edited or
+            // deleted from the detail screen while the tab host was covered.
+            if (previous != null && currentRoute == MindCoreRoute.TopLevel) {
+                homeViewModel.refresh()
+                remindersViewModel.refresh()
+                collectionsViewModel.refresh()
+            }
+        }
+
         LaunchedEffect(newlyCapturedMemoryId) {
             if (!newlyCapturedMemoryId.isNullOrBlank()) {
                 val target = MindCoreRoute.MemoryDetail(
                     memoryId = newlyCapturedMemoryId,
                     isNewlyAnalyzed = true
                 )
+                detailReturnRoute = MindCoreRoute.TopLevel
                 lastDetailRoute = target
                 currentRoute = target
                 onConsumedNewCapture()
             }
         }
 
-        val navigateToMemory: (String, Boolean) -> Unit = remember(detailHideOnScrollState) {
+        val navigateToMemory: (String, Boolean) -> Unit = remember(detailHideOnScrollState, currentRoute) {
             { memoryId, isNewlyAnalyzed ->
                 detailHideOnScrollState.show()
+                val parent = when (val cur = currentRoute) {
+                    is MindCoreRoute.Search,
+                    is MindCoreRoute.Conversation -> cur
+                    else -> MindCoreRoute.TopLevel
+                }
+                detailReturnRoute = parent
                 val target = MindCoreRoute.MemoryDetail(
                     memoryId = memoryId,
                     isNewlyAnalyzed = isNewlyAnalyzed
@@ -151,164 +209,299 @@ fun MindCoreApp(
             }
         }
 
-        BackHandler(enabled = currentRoute != MindCoreRoute.TopLevel) {
+        val navigateBackFromCurrent: () -> Unit = {
             currentRoute = when (currentRoute) {
                 is MindCoreRoute.FullscreenImage -> {
-                    lastDetailRoute?.copy(isNewlyAnalyzed = false) ?: MindCoreRoute.TopLevel
+                    lastDetailRoute?.copy(isNewlyAnalyzed = false) ?: detailReturnRoute
                 }
-                is MindCoreRoute.MemoryDetail -> MindCoreRoute.TopLevel
+                is MindCoreRoute.MemoryDetail -> detailReturnRoute
+                is MindCoreRoute.Search,
+                is MindCoreRoute.Conversation -> MindCoreRoute.TopLevel
                 MindCoreRoute.TopLevel -> MindCoreRoute.TopLevel
             }
+        }
+
+        BackHandler(enabled = currentRoute != MindCoreRoute.TopLevel) {
+            navigateBackFromCurrent()
         }
 
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                SharedTransitionLayout {
-                AnimatedContent(
-                    targetState = currentRoute,
-                    transitionSpec = {
-                        if (reducedMotion) {
-                            fadeIn(animationSpec = tween(0)) togetherWith
-                                fadeOut(animationSpec = tween(0))
-                        } else {
-                            (fadeIn(animationSpec = tween(220)) +
-                                scaleIn(
-                                    initialScale = 0.96f,
-                                    animationSpec = tween(220)
-                                )) togetherWith
-                                (fadeOut(animationSpec = tween(180)) +
-                                    scaleOut(
-                                        targetScale = 0.98f,
-                                        animationSpec = tween(180)
-                                    ))
-                        }
-                    },
-                    label = "mindcore_app_route",
-                    modifier = Modifier.fillMaxSize()
-                ) { route ->
-                    when (route) {
-                        MindCoreRoute.TopLevel -> {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                when (currentDestination) {
-                                    MindCoreDestination.Memories -> {
-                                        HomeScreen(
-                                            onOpenChat = onOpenChat,
-                                            onOpenSearch = onOpenSearch,
-                                            onRecordVoiceMemo = onRecordVoiceMemo,
-                                            onUploadImage = onUploadImage,
-                                            onSeeAllReminders = {
-                                                isHomeSelectionMode = false
-                                                settingsHideOnScrollState.show()
-                                                currentDestination = MindCoreDestination.Reminders
-                                            },
-                                            onOpenMemory = navigateToMemory,
-                                            refreshTrigger = dataRefreshTrigger,
-                                            onSelectionModeChanged = { active ->
-                                                isHomeSelectionMode = active
-                                            },
-                                            hideOnScrollState = homeHideOnScrollState,
-                                            sharedTransitionScope = this@SharedTransitionLayout,
-                                            animatedVisibilityScope = this@AnimatedContent
-                                        )
-                                    }
-
-                                    MindCoreDestination.Reminders -> {
-                                        RemindersScreen(
-                                            onOpenMemory = navigateToMemory,
-                                            refreshTrigger = dataRefreshTrigger,
-                                            sharedTransitionScope = this@SharedTransitionLayout,
-                                            animatedVisibilityScope = this@AnimatedContent
-                                        )
-                                    }
-
-                                    MindCoreDestination.Collections -> {
-                                        CollectionsScreen(
-                                            onOpenMemory = navigateToMemory,
-                                            refreshTrigger = dataRefreshTrigger
-                                        )
-                                    }
-
-                                    MindCoreDestination.Settings -> {
-                                        SettingsScreen(
-                                            onThemeModeChanged = { newMode ->
-                                                themeMode = newMode
-                                            },
-                                            onDynamicThemeChanged = { enabled ->
-                                                dynamicThemeEnabled = enabled
-                                            },
-                                            onOverlayVisibilityChanged = { visible ->
-                                                settingsOverlayVisible = visible
-                                            },
-                                            hideOnScrollState = settingsHideOnScrollState,
-                                            bottomBarInsetPadding = 80.dp
-                                        )
-                                    }
-                                }
-
-                                val navBarVisible = when (currentDestination) {
-                                    MindCoreDestination.Memories -> !isHomeSelectionMode && homeHideOnScrollState.visible
-                                    MindCoreDestination.Settings -> !settingsOverlayVisible && settingsHideOnScrollState.visible
-                                    else -> true
-                                }
-
-                                MindCoreNavigationBar(
-                                    currentDestination = currentDestination,
-                                    onDestinationSelected = { destination ->
-                                        if (destination != MindCoreDestination.Memories) {
-                                            isHomeSelectionMode = false
-                                        }
-                                        if (destination != MindCoreDestination.Settings) {
-                                            settingsOverlayVisible = false
-                                        }
-                                        homeHideOnScrollState.show()
+            SharedTransitionLayout {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // ── Persistent tab host (underlay) ───────────────────────────
+                    // Never fades, scales, or slides during route changes, and is never
+                    // drawn over a detail page, so the bottom navigation bar can't overlap
+                    // an opening/closing card and the list keeps its exact scroll offset.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (currentDestination) {
+                            MindCoreDestination.Memories -> {
+                                HomeScreen(
+                                    onOpenChat = { currentRoute = MindCoreRoute.Conversation },
+                                    onOpenSearch = { currentRoute = MindCoreRoute.Search },
+                                    onRecordVoiceMemo = onRecordVoiceMemo,
+                                    onUploadImage = onUploadImage,
+                                    onSeeAllReminders = {
+                                        isHomeSelectionMode = false
                                         settingsHideOnScrollState.show()
-                                        currentDestination = destination
+                                        currentDestination = MindCoreDestination.Reminders
                                     },
-                                    visible = navBarVisible,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                    onOpenMemory = navigateToMemory,
+                                    refreshTrigger = dataRefreshTrigger,
+                                    externalStatusMessage = externalStatusMessage,
+                                    onConsumeExternalStatus = onConsumeExternalStatus,
+                                    onSelectionModeChanged = { active ->
+                                        isHomeSelectionMode = active
+                                    },
+                                    hideOnScrollState = homeHideOnScrollState,
+                                    listState = homeListState,
+                                    viewModel = homeViewModel
+                                )
+                            }
+
+                            MindCoreDestination.Reminders -> {
+                                RemindersScreen(
+                                    onOpenMemory = navigateToMemory,
+                                    refreshTrigger = dataRefreshTrigger,
+                                    viewModel = remindersViewModel
+                                )
+                            }
+
+                            MindCoreDestination.Collections -> {
+                                CollectionsScreen(
+                                    onOpenMemory = navigateToMemory,
+                                    refreshTrigger = dataRefreshTrigger,
+                                    viewModel = collectionsViewModel
+                                )
+                            }
+
+                            MindCoreDestination.Settings -> {
+                                SettingsScreen(
+                                    onThemeModeChanged = { newMode ->
+                                        themeMode = newMode
+                                    },
+                                    onDynamicThemeChanged = { enabled ->
+                                        dynamicThemeEnabled = enabled
+                                    },
+                                    onOledBlackChanged = { enabled ->
+                                        oledBlackEnabled = enabled
+                                    },
+                                    onOverlayVisibilityChanged = { visible ->
+                                        settingsOverlayVisible = visible
+                                    },
+                                    hideOnScrollState = settingsHideOnScrollState,
+                                    bottomBarInsetPadding = 80.dp
                                 )
                             }
                         }
 
-                        is MindCoreRoute.MemoryDetail -> {
-                            MemoryDetailScreen(
-                                memoryId = route.memoryId,
-                                isNewlyAnalyzed = route.isNewlyAnalyzed,
-                                onBackClick = {
-                                    currentRoute = MindCoreRoute.TopLevel
-                                },
-                                onOpenFullscreenImage = { imagePath ->
-                                    lastDetailRoute = route.copy(isNewlyAnalyzed = false)
-                                    currentRoute = MindCoreRoute.FullscreenImage(
-                                        memoryId = route.memoryId,
-                                        imagePath = imagePath
-                                    )
-                                },
-                                hideOnScrollState = detailHideOnScrollState,
-                                sharedTransitionScope = this@SharedTransitionLayout,
-                                animatedVisibilityScope = this@AnimatedContent
-                            )
+                        val navBarVisible = when (currentDestination) {
+                            MindCoreDestination.Memories -> !isHomeSelectionMode && homeHideOnScrollState.visible
+                            MindCoreDestination.Settings -> !settingsOverlayVisible && settingsHideOnScrollState.visible
+                            else -> true
                         }
 
-                        is MindCoreRoute.FullscreenImage -> {
-                            FullscreenImageViewer(
-                                imagePath = route.imagePath,
-                                memoryId = route.memoryId,
-                                onDismiss = {
-                                    currentRoute = lastDetailRoute?.copy(isNewlyAnalyzed = false)
-                                        ?: MindCoreRoute.TopLevel
-                                },
-                                sharedTransitionScope = this@SharedTransitionLayout,
-                                animatedVisibilityScope = this@AnimatedContent
-                            )
+                        MindCoreNavigationBar(
+                            currentDestination = currentDestination,
+                            onDestinationSelected = { destination ->
+                                if (destination != MindCoreDestination.Memories) {
+                                    isHomeSelectionMode = false
+                                }
+                                if (destination != MindCoreDestination.Settings) {
+                                    settingsOverlayVisible = false
+                                }
+                                homeHideOnScrollState.show()
+                                settingsHideOnScrollState.show()
+                                currentDestination = destination
+                            },
+                            visible = navBarVisible,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+
+                    // ── Overlay routes (drawn above the tab host) ────────────────
+                    // TopLevel renders an empty transparent layer here, leaving the tab
+                    // host visible and interactive. Every other route is an opaque
+                    // full-screen page that slides in/out above the tab host.
+                    AnimatedContent(
+                        targetState = currentRoute,
+                        transitionSpec = { mindCoreRouteTransition(reducedMotion) },
+                        label = "mindcore_app_route",
+                        modifier = Modifier.fillMaxSize()
+                    ) { route ->
+                        when (route) {
+                            MindCoreRoute.TopLevel -> {
+                                Box(modifier = Modifier.fillMaxSize())
+                            }
+
+                            MindCoreRoute.Search -> {
+                                RouteOverlay {
+                                    SearchScreen(
+                                        onBackClick = { currentRoute = MindCoreRoute.TopLevel },
+                                        onOpenMemory = { memoryId -> navigateToMemory(memoryId, false) }
+                                    )
+                                }
+                            }
+
+                            MindCoreRoute.Conversation -> {
+                                val chatViewModel: ConversationViewModel = viewModel()
+                                val chatState by chatViewModel.uiState.collectAsStateWithLifecycle()
+                                LaunchedEffect(Unit) {
+                                    chatViewModel.refreshCloudConfigStatus()
+                                }
+                                RouteOverlay {
+                                    ConversationScreen(
+                                        uiState = chatState,
+                                        onBackClick = { currentRoute = MindCoreRoute.TopLevel },
+                                        onSendMessage = chatViewModel::sendMessage,
+                                        onRefreshSuggestions = chatViewModel::rotateSuggestions,
+                                        onToggleThinking = chatViewModel::toggleThinking,
+                                        onClearChat = chatViewModel::clearChat,
+                                        onOpenMemory = { memoryId -> navigateToMemory(memoryId, false) },
+                                        onOpenSettings = {
+                                            settingsHideOnScrollState.show()
+                                            currentDestination = MindCoreDestination.Settings
+                                            currentRoute = MindCoreRoute.TopLevel
+                                        }
+                                    )
+                                }
+                            }
+
+                            is MindCoreRoute.MemoryDetail -> {
+                                RouteOverlay {
+                                    MemoryDetailScreen(
+                                        memoryId = route.memoryId,
+                                        isNewlyAnalyzed = route.isNewlyAnalyzed,
+                                        onBackClick = {
+                                            currentRoute = detailReturnRoute
+                                        },
+                                        onOpenFullscreenImage = { imagePath ->
+                                            lastDetailRoute = route.copy(isNewlyAnalyzed = false)
+                                            currentRoute = MindCoreRoute.FullscreenImage(
+                                                memoryId = route.memoryId,
+                                                imagePath = imagePath
+                                            )
+                                        },
+                                        hideOnScrollState = detailHideOnScrollState,
+                                        sharedTransitionScope = this@SharedTransitionLayout,
+                                        animatedVisibilityScope = this@AnimatedContent
+                                    )
+                                }
+                            }
+
+                            is MindCoreRoute.FullscreenImage -> {
+                                RouteOverlay {
+                                    FullscreenImageViewer(
+                                        imagePath = route.imagePath,
+                                        memoryId = route.memoryId,
+                                        onDismiss = {
+                                            currentRoute = lastDetailRoute?.copy(isNewlyAnalyzed = false)
+                                                ?: MindCoreRoute.TopLevel
+                                        },
+                                        sharedTransitionScope = this@SharedTransitionLayout,
+                                        animatedVisibilityScope = this@AnimatedContent
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Full-screen wrapper for overlay routes. It absorbs pointer hits across the whole
+ * screen so a covered tab host can never receive touches through gaps in the page.
+ */
+@Composable
+private fun RouteOverlay(
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                    }
                 }
             }
+    ) {
+        content()
+    }
+}
+
+/**
+ * Route motion for the overlay layer above the persistent tab host:
+ * - Detail / Search / Chat pages slide up from the bottom as opaque sheets and slide
+ *   back down when closed, revealing whatever page was underneath (tab host or
+ *   search/chat). There is no cross-fade or scale overlap with the tab host's bottom
+ *   navigation bar.
+ * - Fullscreen image viewer keeps the soft fade/zoom used with its shared hero image.
+ * - Reduced-motion switches routes instantly.
+ */
+private fun AnimatedContentTransitionScope<MindCoreRoute>.mindCoreRouteTransition(
+    reducedMotion: Boolean
+): ContentTransform {
+    if (reducedMotion) {
+        return EnterTransition.None togetherWith ExitTransition.None
+    }
+
+    val initial = initialState
+    val target = targetState
+
+    if (initial is MindCoreRoute.FullscreenImage || target is MindCoreRoute.FullscreenImage) {
+        return (fadeIn(animationSpec = tween(220)) +
+            scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+            (fadeOut(animationSpec = tween(180)) +
+                scaleOut(targetScale = 0.98f, animationSpec = tween(180)))
+    }
+
+    val slideIn = slideInVertically(
+        animationSpec = tween(durationMillis = 320, easing = EmphasizedDecelerateEasing),
+        initialOffsetY = { fullHeight -> fullHeight }
+    )
+    val slideOut = slideOutVertically(
+        animationSpec = tween(durationMillis = 280, easing = EmphasizedAccelerateEasing),
+        targetOffsetY = { fullHeight -> fullHeight }
+    )
+
+    val targetIsDetail = target is MindCoreRoute.MemoryDetail
+    val initialIsDetail = initial is MindCoreRoute.MemoryDetail
+    val targetIsAuxiliaryPage =
+        target is MindCoreRoute.Search || target is MindCoreRoute.Conversation
+    val initialIsAuxiliaryPage =
+        initial is MindCoreRoute.Search || initial is MindCoreRoute.Conversation
+
+    return when {
+        // Detail opens over tabs / search / chat: slide up from the bottom.
+        targetIsDetail && !initialIsDetail -> {
+            slideIn togetherWith ExitTransition.None
+        }
+
+        // Detail closes: slide down on top, revealing the page underneath.
+        initialIsDetail && !targetIsDetail -> {
+            (EnterTransition.None togetherWith slideOut).also { it.targetContentZIndex = -1f }
+        }
+
+        // Search or chat opens from the tab host: slide up from the bottom.
+        targetIsAuxiliaryPage && !initialIsAuxiliaryPage && !initialIsDetail -> {
+            slideIn togetherWith ExitTransition.None
+        }
+
+        // Back from search or chat to the tab host: slide down on top, revealing the tabs.
+        target == MindCoreRoute.TopLevel && !initialIsDetail -> {
+            (EnterTransition.None togetherWith slideOut).also { it.targetContentZIndex = -1f }
+        }
+
+        // Same-level route swap (e.g. another detail page): soft fade.
+        else -> {
+            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
         }
     }
 }

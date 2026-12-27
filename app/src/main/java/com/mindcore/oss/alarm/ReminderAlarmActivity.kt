@@ -44,7 +44,7 @@ import com.mindcore.oss.settings.ThemeMode
 import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.navigation.UiThemeMode
 import com.mindcore.oss.ui.compose.theme.MindCoreTheme
-import com.mindcore.oss.ui.detail.MemoryDetailActivity
+import com.mindcore.oss.ui.main.MainActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -103,9 +103,9 @@ class ReminderAlarmActivity : ComponentActivity() {
                         ReminderAlarmReceiver.stopActiveAlarm(applicationContext, screenshotId)
                         if (screenshotId > 0L) {
                             startActivity(
-                                Intent(this, MemoryDetailActivity::class.java).apply {
-                                    putExtra(MemoryDetailActivity.EXTRA_MEMORY_ID, screenshotId.toString())
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                Intent(this, MainActivity::class.java).apply {
+                                    putExtra(MainActivity.EXTRA_INITIAL_MEMORY_ID, screenshotId.toString())
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 }
                             )
                         }

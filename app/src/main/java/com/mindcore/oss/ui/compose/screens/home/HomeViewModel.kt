@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.mindcore.oss.ai.RetroactiveCollectionWorker
 import com.mindcore.oss.ai.ScreenshotAnalysisWorker
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
-import com.mindcore.oss.data.CapturedMemoryStore
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.model.MemoryItem
 import com.mindcore.oss.settings.CustomCategoryItem
@@ -49,6 +48,7 @@ data class HomeMemoryCardItem(
     val imagePath: String?,
     val isTicket: Boolean,
     val isAudioMemo: Boolean,
+    val audioPath: String? = null,
     val categoryTag: String = "other",
     val tags: List<String> = emptyList(),
     val processingStatus: String?,
@@ -237,31 +237,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val appContext = getApplication<Application>()
         viewModelScope.launch {
             val deletedCount = withContext(Dispatchers.IO) {
-                val idsToRemove = mutableSetOf<String>()
                 val pathsToRemove = mutableSetOf<String>()
-                val legacyCaptures = CapturedMemoryStore.loadCaptures(appContext)
-                    .associateBy { it.id }
-
                 var count = 0
                 for (rawId in memoryIds) {
-                    idsToRemove.add(rawId)
-                    val numericId = rawId.toLongOrNull()
-                    if (numericId != null) {
-                        val existing = repo.getScreenshotById(numericId)
-                        ReminderAlarmScheduler.cancelAlarm(appContext, numericId)
-                        val removed = repo.deleteScreenshot(numericId)
-                        if (existing != null) {
-                            pathsToRemove.add(existing.filePath)
-                            deletePrivateAudioIfInsideFilesDir(appContext, existing.filePath)
-                        }
-                        if (removed || existing != null) {
-                            count++
-                        }
-                    } else {
-                        legacyCaptures[rawId]?.let { cap ->
-                            pathsToRemove.addAll(cap.imagePaths)
-                            count++
-                        }
+                    val numericId = rawId.toLongOrNull() ?: continue
+                    val existing = repo.getScreenshotById(numericId)
+                    ReminderAlarmScheduler.cancelAlarm(appContext, numericId)
+                    val removed = repo.deleteScreenshot(numericId)
+                    if (existing != null) {
+                        pathsToRemove.add(existing.filePath)
+                        deletePrivateFileIfInsideAppDir(appContext, existing.filePath)
+                    }
+                    if (removed || existing != null) {
+                        count++
                     }
                 }
 
@@ -272,8 +260,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         repo.deleteScreenshot(entity.id)
                     }
                 }
-
-                CapturedMemoryStore.deleteCaptures(appContext, idsToRemove, pathsToRemove)
                 count
             }
 
@@ -284,12 +270,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun deletePrivateAudioIfInsideFilesDir(context: Context, filePath: String) {
+    private fun deletePrivateFileIfInsideAppDir(context: Context, filePath: String) {
         if (filePath.isBlank()) return
-        val lower = filePath.lowercase(Locale.US)
-        val isAudio = lower.endsWith(".wav") || lower.endsWith(".m4a") ||
-            lower.endsWith(".mp3") || lower.endsWith(".aac") || lower.endsWith(".ogg")
-        if (!isAudio) return
         runCatching {
             val filesRoot = context.filesDir.canonicalFile
             val target = File(filePath).canonicalFile
@@ -358,38 +340,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         imagePath = mem.imagePaths.firstOrNull(),
                         isTicket = isTicketMemory(mem),
                         isAudioMemo = entity.isAudioMemo(),
+                        audioPath = mem.audioPath,
                         categoryTag = mem.categoryTag,
                         tags = mem.tags,
                         processingStatus = entity.processingStatus,
                         processingTier = entity.processingTier,
                         timestampLabel = mem.timestamp
-                    ) to Pair(entity.detectedDatetime, mem)
+                    ) to Triple(entity.detectedDatetime, entity.isReminderDismissed, mem)
                 }
 
-                val dbPaths = dbEntities.map { it.filePath }.toSet()
-                val legacyItems = CapturedMemoryStore.loadCaptures(appContext)
-                    .filter { it.imagePaths.firstOrNull() !in dbPaths }
-                    .map { mem ->
-                        HomeMemoryCardItem(
-                            memoryId = mem.id,
-                            title = mem.title,
-                            summary = mem.summary,
-                            imagePath = mem.imagePaths.firstOrNull(),
-                            isTicket = isTicketMemory(mem),
-                            isAudioMemo = false,
-                            categoryTag = mem.categoryTag,
-                            tags = mem.tags,
-                            processingStatus = null,
-                            processingTier = null,
-                            timestampLabel = mem.timestamp
-                        ) to Pair<String?, MemoryItem>(null, mem)
-                    }
-
-                val combined = dbItems + legacyItems
+                val combined = dbItems
                 val now = System.currentTimeMillis()
                 val upcomingReminders = combined
                     .mapNotNull { (card, meta) ->
-                        val (rawIso, mem) = meta
+                        val (rawIso, isDismissed, mem) = meta
+                        if (isDismissed) return@mapNotNull null
                         val hasSchedule = mem.schedules.isNotEmpty()
                         val hasDatetime = !rawIso.isNullOrBlank()
                         if (!hasSchedule && !card.isTicket && !hasDatetime) return@mapNotNull null

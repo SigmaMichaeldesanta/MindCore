@@ -522,7 +522,7 @@ private fun ThinkingPlaceholderBubble(
                     if (isDeepThink) {
                         Text(
                             text = "Thinking enabled",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -624,7 +624,7 @@ private fun AssistantAnswerCard(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Sources",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         FlowRow(
@@ -649,6 +649,7 @@ private fun AssistantAnswerCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ChatComposerBar(
     inputText: String,
@@ -797,7 +798,7 @@ private fun ChatComposerBar(
                             MindCoreIcon(
                                 imageVector = MindCoreIcons.Cloud,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = if (isCloudConfigured) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -806,7 +807,7 @@ private fun ChatComposerBar(
                             )
                             Text(
                                 text = if (isCloudConfigured) "Cloud AI ready" else "Set up Cloud AI",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                                 color = if (isCloudConfigured) {
                                     MaterialTheme.colorScheme.primary
                                 } else {

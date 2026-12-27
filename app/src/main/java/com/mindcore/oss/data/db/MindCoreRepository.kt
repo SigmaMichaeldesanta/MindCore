@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
+import java.io.File
 
 class MindCoreRepository private constructor(context: Context) {
 
@@ -31,7 +33,9 @@ class MindCoreRepository private constructor(context: Context) {
         tags: String = "",
         detectedDatetime: String? = null,
         reminderSnippet: String = "",
-        todoItemsJson: String = ""
+        todoItemsJson: String = "",
+        isAlarmMuted: Boolean = false,
+        isReminderDismissed: Boolean = false
     ): Long {
         val existing = getScreenshotByFilePath(filePath)
         if (existing != null) {
@@ -52,6 +56,8 @@ class MindCoreRepository private constructor(context: Context) {
             put("detected_datetime", detectedDatetime)
             put("reminder_snippet", reminderSnippet)
             put("todo_items_json", todoItemsJson)
+            put("is_alarm_muted", if (isAlarmMuted) 1 else 0)
+            put("is_reminder_dismissed", if (isReminderDismissed) 1 else 0)
         }
         return writableDb().insertOrThrow(MindCoreDbHelper.TABLE_SCREENSHOTS, null, values)
     }
@@ -218,6 +224,112 @@ class MindCoreRepository private constructor(context: Context) {
             "id = ?",
             arrayOf(id.toString())
         )
+    }
+
+    fun isAlarmMuted(id: Long): Boolean {
+        readableDb().rawQuery(
+            "SELECT is_alarm_muted FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE id = ? LIMIT 1",
+            arrayOf(id.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) != 0
+        }
+    }
+
+    @Synchronized
+    fun setAlarmMuted(id: Long, muted: Boolean) {
+        val values = ContentValues().apply {
+            put("is_alarm_muted", if (muted) 1 else 0)
+        }
+        writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    fun isReminderDismissed(id: Long): Boolean {
+        readableDb().rawQuery(
+            "SELECT is_reminder_dismissed FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE id = ? LIMIT 1",
+            arrayOf(id.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) != 0
+        }
+    }
+
+    @Synchronized
+    fun setReminder(id: Long, detectedDatetime: String, reminderSnippet: String): Boolean {
+        val values = ContentValues().apply {
+            put("detected_datetime", detectedDatetime)
+            put("reminder_snippet", reminderSnippet)
+            put("is_alarm_muted", 0)
+            put("is_reminder_dismissed", 0)
+        }
+        val rows = writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+        return rows > 0
+    }
+
+    /**
+     * Clears only the reminder metadata for [id] and marks it dismissed so auto-extractors
+     * and startup backfill do not re-create it, while keeping the memory card intact.
+     */
+    @Synchronized
+    fun clearReminder(id: Long): Boolean {
+        val values = ContentValues().apply {
+            putNull("detected_datetime")
+            put("reminder_snippet", "")
+            put("is_alarm_muted", 0)
+            put("is_reminder_dismissed", 1)
+        }
+        val rows = writableDb().update(
+            MindCoreDbHelper.TABLE_SCREENSHOTS,
+            values,
+            "id = ?",
+            arrayOf(id.toString())
+        )
+        return rows > 0
+    }
+
+    /**
+     * One-time migration importing any remaining entries from legacy `captured_memories.json`
+     * into SQLite, then removing the JSON file so SQLite is the single source of truth.
+     */
+    @Synchronized
+    fun migrateLegacyCapturesJson(context: Context): Int {
+        val file = File(context.applicationContext.filesDir, LEGACY_CAPTURES_FILE)
+        if (!file.exists()) return 0
+        var migrated = 0
+        runCatching {
+            val array = JSONArray(file.readText())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val path = obj.optString("imagePath")
+                if (path.isBlank() || !File(path).exists()) continue
+                if (getScreenshotByFilePath(path) != null) continue
+                val idStr = obj.optString("id")
+                val capturedAt = idStr.removePrefix("cap_").toLongOrNull() ?: System.currentTimeMillis()
+                insertScreenshot(
+                    filePath = path,
+                    capturedAt = capturedAt,
+                    sourcePackage = obj.optString("sourceApp").ifBlank { "Tap to MindCore" },
+                    processingTier = TIER_OCR_ONLY,
+                    processingStatus = STATUS_COMPLETED,
+                    ocrText = obj.optString("originalContent"),
+                    title = obj.optString("title"),
+                    summary = obj.optString("summary"),
+                    category = obj.optString("categoryTag").ifBlank { "other" },
+                    tags = "Screenshot, Private"
+                )
+                migrated++
+            }
+            file.delete()
+        }
+        return migrated
     }
 
     @Synchronized
@@ -661,6 +773,8 @@ class MindCoreRepository private constructor(context: Context) {
         val dtIdx = getColumnIndexOrThrow("detected_datetime")
         val snippetIdx = getColumnIndex("reminder_snippet")
         val todoIdx = getColumnIndex("todo_items_json")
+        val mutedIdx = getColumnIndex("is_alarm_muted")
+        val dismissedIdx = getColumnIndex("is_reminder_dismissed")
         return ScreenshotEntity(
             id = getLong(getColumnIndexOrThrow("id")),
             filePath = getString(getColumnIndexOrThrow("file_path")),
@@ -676,7 +790,9 @@ class MindCoreRepository private constructor(context: Context) {
             tags = getString(getColumnIndexOrThrow("tags")),
             detectedDatetime = if (isNull(dtIdx)) null else getString(dtIdx),
             reminderSnippet = if (snippetIdx >= 0 && !isNull(snippetIdx)) getString(snippetIdx) else "",
-            todoItemsJson = if (todoIdx >= 0 && !isNull(todoIdx)) getString(todoIdx) else ""
+            todoItemsJson = if (todoIdx >= 0 && !isNull(todoIdx)) getString(todoIdx) else "",
+            isAlarmMuted = mutedIdx >= 0 && !isNull(mutedIdx) && getInt(mutedIdx) != 0,
+            isReminderDismissed = dismissedIdx >= 0 && !isNull(dismissedIdx) && getInt(dismissedIdx) != 0
         )
     }
 
@@ -693,6 +809,7 @@ class MindCoreRepository private constructor(context: Context) {
         const val ASSIGNED_BY_AI = "AI"
         const val ASSIGNED_BY_USER = "USER"
 
+        private const val LEGACY_CAPTURES_FILE = "captured_memories.json"
         private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}_]+")
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val FTS_RESERVED_KEYWORDS = setOf("AND", "OR", "NOT", "NEAR")

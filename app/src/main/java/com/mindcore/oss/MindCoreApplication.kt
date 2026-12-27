@@ -1,16 +1,13 @@
 package com.mindcore.oss
 
-import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
-import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
-import com.google.android.material.color.DynamicColors
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.ocr.TicketReminderExtractor
@@ -20,60 +17,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.WeakHashMap
 
 class MindCoreApplication : Application(), ImageLoaderFactory {
 
-    private val activityMaterialYouState = WeakHashMap<Activity, Boolean>()
     private val startupIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
         ThemePreferences.applySavedTheme(this)
         runTicketBackfillAndRescheduleAlarms()
-
-        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
-                val useDynamic = ThemePreferences.isMaterialYouEnabled(activity) &&
-                    DynamicColors.isDynamicColorAvailable()
-                activityMaterialYouState[activity] = useDynamic
-                if (useDynamic) {
-                    DynamicColors.applyToActivityIfAvailable(activity)
-                    activity.theme.applyStyle(R.style.ThemeOverlay_MindCore_MaterialYou, true)
-                }
-            }
-
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-            override fun onActivityStarted(activity: Activity) = Unit
-
-            override fun onActivityResumed(activity: Activity) {
-                val expected = ThemePreferences.isMaterialYouEnabled(activity) &&
-                    DynamicColors.isDynamicColorAvailable()
-                val applied = activityMaterialYouState[activity]
-                if (applied != null && applied != expected) {
-                    activityMaterialYouState[activity] = expected
-                    activity.recreate()
-                }
-            }
-
-            override fun onActivityPaused(activity: Activity) = Unit
-            override fun onActivityStopped(activity: Activity) = Unit
-            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) {
-                activityMaterialYouState.remove(activity)
-            }
-        })
     }
 
     private fun runTicketBackfillAndRescheduleAlarms() {
         val appCtx = applicationContext
         startupIoScope.launch {
-            // Defer heavy DB backfill & alarm rescheduling until after initial frame renders
+            // Defer heavy DB migration, backfill & alarm rescheduling until after initial frame renders
             delay(2500L)
             runCatching {
                 val repo = MindCoreRepository.getInstance(appCtx)
+                repo.migrateLegacyCapturesJson(appCtx)
                 val all = repo.getAllScreenshots()
                 for (entity in all) {
+                    if (entity.isReminderDismissed) continue
                     val needsTicketCheck = entity.ocrText.isNotBlank() &&
                         (entity.detectedDatetime.isNullOrBlank() ||
                             entity.category.isBlank() ||

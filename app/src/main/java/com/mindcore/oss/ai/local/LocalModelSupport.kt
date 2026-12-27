@@ -252,6 +252,16 @@ object LocalModelSupport {
         return files
     }
 
+    fun resolveNamedArtifactFile(context: Context, localFilename: String): File? {
+        for (dir in searchCandidateDirs(context)) {
+            val candidate = File(dir, localFilename)
+            if (candidate.exists() && candidate.isFile && candidate.length() > 0L) {
+                return candidate
+            }
+        }
+        return null
+    }
+
     fun isValidFile(file: File, expectedBytes: Long): Boolean {
         if (!file.exists() || !file.isFile) return false
         val len = file.length()
@@ -267,11 +277,19 @@ object LocalModelSupport {
     fun clearModelAndCache(context: Context, spec: LocalModelSpec): Boolean {
         if (spec.isBuiltIn) return false
         var deletedAny = false
+        val keepShared = LocalModelCatalog.allModels.any { other ->
+            other.id != spec.id &&
+                other.role == spec.role &&
+                other.additionalFiles.any { it.isShared } &&
+                isModelDownloaded(context, other)
+        }
         val targets = buildList {
             for (dir in searchCandidateDirs(context)) {
                 for (artifact in spec.allArtifactFiles) {
+                    if (artifact.isShared && keepShared) continue
                     add(File(dir, artifact.localFilename))
                     add(File(dir, "${artifact.localFilename}.part"))
+                    add(File(dir, "${artifact.localFilename}.gz.part"))
                 }
                 spec.adrenoGpuFilename?.let { adrenoName ->
                     add(File(dir, adrenoName))
@@ -470,6 +488,16 @@ object LocalModelSupport {
         return runCatching {
             val dir = modelsDir(context)
             StatFs(dir.absolutePath).availableBytes
+        }.getOrDefault(0L)
+    }
+
+    fun usedModelsBytes(context: Context): Long {
+        return runCatching {
+            searchCandidateDirs(context)
+                .flatMap { dir -> dir.listFiles()?.toList().orEmpty() }
+                .filter { it.isFile && !it.name.endsWith(".part") }
+                .distinctBy { it.name }
+                .sumOf { it.length() }
         }.getOrDefault(0L)
     }
 

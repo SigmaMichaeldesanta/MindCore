@@ -32,14 +32,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
 
 /**
- * 28sp left-aligned section heading used in Settings and content sections.
+ * Left-aligned section heading unified across all Settings pages.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionHeading(
     text: String,
@@ -47,24 +48,26 @@ fun SectionHeading(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.headlineMediumEmphasized,
-        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Start,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp)
     )
 }
 
 /**
  * Responsive Settings section container:
  * fillMaxWidth, wrapContentHeight, 28.dp corners, 16.dp padding.
- * Defaults to primaryContainer / onPrimaryContainer;
- * callers can override containerColor/contentColor for tonal surface groupings.
+ * Defaults to tonal surfaceContainerLow / onSurface so page sections stay quiet;
+ * callers can override containerColor/contentColor for other tonal groupings.
  */
 @Composable
 fun SettingsSectionContainer(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
@@ -112,7 +115,7 @@ fun SettingsSwitchRow(
     enabled: Boolean = true,
     subtitle: String? = null,
     leadingIcon: ImageVector? = null,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
+    contentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     Row(
         modifier = modifier
@@ -147,7 +150,10 @@ fun SettingsSwitchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                ),
                 color = contentColor.copy(alpha = if (enabled) 1f else 0.5f)
             )
             if (!subtitle.isNullOrBlank()) {
@@ -181,7 +187,7 @@ fun SettingsActionRow(
     trailingValue: String? = null,
     showChevron: Boolean = true,
     enabled: Boolean = true,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
+    contentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Row(
@@ -218,9 +224,12 @@ fun SettingsActionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                ),
                 color = contentColor.copy(alpha = if (enabled) 1f else 0.5f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {

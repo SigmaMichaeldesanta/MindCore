@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,12 +19,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mindcore.oss.R
 import com.mindcore.oss.audio.AudioCaptureActivity
-import com.mindcore.oss.data.CapturedMemoryStore
 import com.mindcore.oss.ocr.ScreenshotOcrProcessor
 import com.mindcore.oss.ui.compose.MindCoreApp
 import com.mindcore.oss.ui.compose.navigation.MindCoreDestination
-import com.mindcore.oss.ui.conversation.ConversationActivity
-import com.mindcore.oss.ui.search.SearchActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +32,7 @@ class MainActivity : AppCompatActivity() {
 
     private var dataRefreshTrigger by mutableIntStateOf(0)
     private var newlyCapturedMemoryId by mutableStateOf<String?>(null)
+    private var statusMessage by mutableStateOf<String?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -47,17 +44,16 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             launchAudioCaptureActivity()
         } else {
-            Toast.makeText(
-                this,
-                R.string.voice_capture_hint_permission,
-                Toast.LENGTH_SHORT
-            ).show()
+            statusMessage = getString(R.string.voice_capture_hint_permission)
         }
     }
 
     private val audioCaptureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) {
+    ) { result ->
+        result.data?.getStringExtra(AudioCaptureActivity.EXTRA_STATUS_MESSAGE)?.let { msg ->
+            statusMessage = msg
+        }
         dataRefreshTrigger++
     }
 
@@ -87,12 +83,6 @@ class MainActivity : AppCompatActivity() {
             MindCoreApp(
                 initialDestination = initialDestination,
                 initialMemoryId = initialMemoryId,
-                onOpenChat = {
-                    startActivity(Intent(this, ConversationActivity::class.java))
-                },
-                onOpenSearch = {
-                    startActivity(Intent(this, SearchActivity::class.java))
-                },
                 onRecordVoiceMemo = {
                     requestAndLaunchAudioCapture()
                 },
@@ -103,6 +93,10 @@ class MainActivity : AppCompatActivity() {
                 newlyCapturedMemoryId = newlyCapturedMemoryId,
                 onConsumedNewCapture = {
                     newlyCapturedMemoryId = null
+                },
+                externalStatusMessage = statusMessage,
+                onConsumeExternalStatus = {
+                    statusMessage = null
                 }
             )
         }
@@ -172,7 +166,6 @@ class MainActivity : AppCompatActivity() {
                         return@runCatching -1L
                     }
 
-                    CapturedMemoryStore.addCapture(appContext, outFile.absolutePath)
                     ScreenshotOcrProcessor.processCapturedFileSuspend(
                         context = appContext,
                         filePath = outFile.absolutePath,
@@ -182,11 +175,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (savedId > 0L) {
-                Toast.makeText(this@MainActivity, R.string.capture_saved_toast, Toast.LENGTH_SHORT).show()
+                statusMessage = getString(R.string.capture_saved_toast)
                 dataRefreshTrigger++
                 newlyCapturedMemoryId = savedId.toString()
             } else {
-                Toast.makeText(this@MainActivity, R.string.capture_failed_toast, Toast.LENGTH_SHORT).show()
+                statusMessage = getString(R.string.capture_failed_toast)
             }
         }
     }

@@ -2,13 +2,39 @@ package com.mindcore.oss.ui.compose.theme
 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.mindcore.oss.R
 
-// Android's system SansSerif family is Roboto on standard Android devices.
-private val RobotoFamily: FontFamily = FontFamily.SansSerif
+// Bundled Roboto variable font (wght axis) so typography is consistent on every OEM ROM.
+@OptIn(ExperimentalTextApi::class)
+private val RobotoFamily: FontFamily = FontFamily(
+    Font(
+        resId = R.font.roboto_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.roboto_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.roboto_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.roboto_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val MindCoreTypography = Typography(

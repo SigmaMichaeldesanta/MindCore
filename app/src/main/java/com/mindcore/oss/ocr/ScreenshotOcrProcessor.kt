@@ -184,10 +184,18 @@ object ScreenshotOcrProcessor {
                     } else {
                         existing.category
                     }
-                    val mergedDatetime = existing.detectedDatetime?.takeIf { it.isNotBlank() }
-                        ?: extractedTicket.detectedDatetime
-                    val mergedSnippet = existing.reminderSnippet.ifBlank {
-                        extractedTicket.reminderSnippet.orEmpty()
+                    val mergedDatetime = if (existing.isReminderDismissed) {
+                        null
+                    } else {
+                        existing.detectedDatetime?.takeIf { it.isNotBlank() }
+                            ?: extractedTicket.detectedDatetime
+                    }
+                    val mergedSnippet = if (existing.isReminderDismissed) {
+                        ""
+                    } else {
+                        existing.reminderSnippet.ifBlank {
+                            extractedTicket.reminderSnippet.orEmpty()
+                        }
                     }
                     val mergedTags = existing.tags.ifBlank {
                         extractedTicket.tags.joinToString(", ")

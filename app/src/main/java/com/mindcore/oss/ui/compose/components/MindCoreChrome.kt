@@ -38,6 +38,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -608,50 +611,25 @@ fun MindCoreMultiSelectDock(
 }
 
 /**
- * Dynamically colored bottom status/notification banner matching Material You and light/dark themes.
- * Uses `primaryContainer` / `onPrimaryContainer` instead of a harsh `inverseSurface` slab.
+ * Single unified Material 3 Snackbar host for all MindCore Compose screens.
+ * Uses M3 inverse roles (`inverseSurface` / `inverseOnSurface` / `inversePrimary`)
+ * with `16.dp` rounded corners and supports optional action buttons (e.g., "Send", "Undo").
  */
 @Composable
-fun MindCoreStatusBanner(
-    message: String?,
+fun MindCoreSnackbarHost(
+    hostState: SnackbarHostState,
     modifier: Modifier = Modifier
 ) {
-    val reducedMotion = rememberReducedMotionEnabled()
-    val duration = if (reducedMotion) 0 else MindCoreMotionTokens.DockSlideDurationMs
-    var lastMessage by remember { mutableStateOf(message.orEmpty()) }
-    if (!message.isNullOrBlank()) {
-        lastMessage = message
-    }
-
-    AnimatedVisibility(
-        visible = !message.isNullOrBlank(),
-        enter = slideInVertically(
-            animationSpec = tween(durationMillis = duration),
-            initialOffsetY = { it / 2 }
-        ) + fadeIn(animationSpec = tween(durationMillis = duration)),
-        exit = slideOutVertically(
-            animationSpec = tween(durationMillis = duration),
-            targetOffsetY = { it / 2 }
-        ) + fadeOut(animationSpec = tween(durationMillis = duration)),
+    SnackbarHost(
+        hostState = hostState,
         modifier = modifier
-    ) {
-        Surface(
-            shape = MindCoreShapeTokens.Box,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-            ),
-            shadowElevation = 6.dp,
-            tonalElevation = 3.dp
-        ) {
-            Text(
-                text = lastMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        }
+    ) { snackbarData ->
+        Snackbar(
+            snackbarData = snackbarData,
+            containerColor = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            actionColor = MaterialTheme.colorScheme.inversePrimary,
+            shape = MindCoreShapeTokens.Box
+        )
     }
 }

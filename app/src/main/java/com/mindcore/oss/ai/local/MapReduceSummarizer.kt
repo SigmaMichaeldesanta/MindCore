@@ -205,10 +205,18 @@ class MapReduceSummarizer private constructor(context: Context) {
                 } else {
                     existing.category
                 }
-                val mergedDatetime = existing?.detectedDatetime?.takeIf { it.isNotBlank() }
-                    ?: ticketInfo.detectedDatetime
-                val mergedSnippet = existing?.reminderSnippet.orEmpty().ifBlank {
-                    ticketInfo.reminderSnippet.orEmpty()
+                val mergedDatetime = if (existing?.isReminderDismissed == true) {
+                    null
+                } else {
+                    existing?.detectedDatetime?.takeIf { it.isNotBlank() }
+                        ?: ticketInfo.detectedDatetime
+                }
+                val mergedSnippet = if (existing?.isReminderDismissed == true) {
+                    ""
+                } else {
+                    existing?.reminderSnippet.orEmpty().ifBlank {
+                        ticketInfo.reminderSnippet.orEmpty()
+                    }
                 }
                 val mergedTags = (completed.tags + ticketInfo.tags).distinct().take(SharedSummaryPrompt.MAX_TAGS)
                 repository.updateAiEnrichment(

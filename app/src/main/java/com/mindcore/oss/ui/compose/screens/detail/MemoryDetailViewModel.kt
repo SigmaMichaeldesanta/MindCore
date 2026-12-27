@@ -1,7 +1,6 @@
 package com.mindcore.oss.ui.compose.screens.detail
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
@@ -15,7 +14,6 @@ import com.mindcore.oss.ai.local.LocalModelSupport
 import com.mindcore.oss.ai.local.MapReduceSummarizer
 import com.mindcore.oss.ai.local.SummarizationState
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
-import com.mindcore.oss.data.CapturedMemoryStore
 import com.mindcore.oss.data.db.CollectionEntity
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.data.db.ScreenshotCollectionMembership
@@ -211,23 +209,32 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
                         append(entity.summary)
                     }
                 }
-                val ticketDetails = withContext(Dispatchers.Default) {
-                    TicketReminderExtractor.extractTicketDetails(
-                        rawText = extractionSource,
-                        title = entity.title.ifBlank { memory.title }
-                    )
+                val ticketDetails = if (entity.isReminderDismissed) {
+                    null
+                } else {
+                    withContext(Dispatchers.Default) {
+                        TicketReminderExtractor.extractTicketDetails(
+                            rawText = extractionSource,
+                            title = entity.title.ifBlank { memory.title }
+                        )
+                    }
                 }
 
-                val effectiveAlarmIso = entity.detectedDatetime?.takeIf { it.isNotBlank() }
-                    ?: ticketDetails?.isoDateTime?.takeIf { it.isNotBlank() }
+                val effectiveAlarmIso = if (entity.isReminderDismissed) {
+                    null
+                } else {
+                    entity.detectedDatetime?.takeIf { it.isNotBlank() }
+                        ?: ticketDetails?.isoDateTime?.takeIf { it.isNotBlank() }
+                }
                 val alarmMillis = effectiveAlarmIso?.let {
                     ReminderAlarmScheduler.parseDatetimeMillis(it)
                 }
                 val alarmDisplay = effectiveAlarmIso?.let {
                     ReminderAlarmScheduler.formatDisplayDatetime(it)
                 }
-                val isMuted = ReminderAlarmScheduler.isAlarmMuted(appContext, entity.id)
-                val hasUpcoming = alarmMillis != null &&
+                val isMuted = !entity.isReminderDismissed && entity.isAlarmMuted
+                val hasUpcoming = !entity.isReminderDismissed &&
+                    alarmMillis != null &&
                     alarmMillis > System.currentTimeMillis() &&
                     !isMuted
 
@@ -273,67 +280,14 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
                     )
                 }
             } else {
-                // Fallback to legacy CapturedMemoryStore (no SampleMindCoreData!)
-                val captured = CapturedMemoryStore.loadCaptures(appContext)
-                    .firstOrNull { it.id == memoryId }
-                if (captured != null) {
-                    val imgPath = captured.imagePaths.firstOrNull()?.takeIf { File(it).exists() }
-                    val ticketDetails = withContext(Dispatchers.Default) {
-                        TicketReminderExtractor.extractTicketDetails(
-                            rawText = captured.originalContent.ifBlank { captured.summary },
-                            title = captured.title
-                        )
-                    }
-                    val effectiveIso = ticketDetails?.isoDateTime?.takeIf { it.isNotBlank() }
-                    val alarmDisplay = effectiveIso?.let {
-                        ReminderAlarmScheduler.formatDisplayDatetime(it)
-                    }
-                    val effectiveCatWire = captured.categoryTag.ifBlank { "other" }
-                    val effectiveCatMeta = CustomCategoryPrefs.getCategoryMeta(appContext, effectiveCatWire)
-                    _uiState.update { prev ->
-                        MemoryDetailUiState(
-                            isLoading = false,
-                            notFound = false,
-                            memoryId = captured.id,
-                            entity = null,
-                            memory = captured,
-                            analyzedDateLabel = formatAnalyzedDate(System.currentTimeMillis()),
-                            modelLabel = "Saved Memory",
-                            categoryWire = effectiveCatWire,
-                            categoryLabel = effectiveCatMeta?.name ?: CustomCategoryPrefs.displayLabel(effectiveCatWire),
-                            categoryIconKey = effectiveCatMeta?.iconKey,
-                            categoryEmoji = effectiveCatMeta?.emoji,
-                            selectableCategories = CustomCategoryPrefs.allSelectableCategories(appContext),
-                            isAudioMemo = false,
-                            imagePath = imgPath,
-                            audioPath = null,
-                            memberships = emptyList(),
-                            availableCollections = repo.getAllCollections(),
-                            todos = TodoJsonHelper.sortUncheckedFirst(captured.todos),
-                            ticketDetails = ticketDetails,
-                            scheduledAlarmIso = effectiveIso,
-                            scheduledAlarmDisplay = alarmDisplay,
-                            isAlarmMuted = false,
-                            hasUpcomingAlarm = false,
-                            borderAnimationTrigger = if (isInitialOpen || forceBorderAnim) {
-                                prev.borderAnimationTrigger + 1
-                            } else {
-                                prev.borderAnimationTrigger
-                            },
-                            summarizationState = prev.summarizationState,
-                            isLocalModelReady = localModelReady
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        MemoryDetailUiState(
-                            isLoading = false,
-                            notFound = true,
-                            memoryId = memoryId,
-                            summarizationState = it.summarizationState,
-                            isLocalModelReady = localModelReady
-                        )
-                    }
+                _uiState.update {
+                    MemoryDetailUiState(
+                        isLoading = false,
+                        notFound = true,
+                        memoryId = memoryId,
+                        summarizationState = it.summarizationState,
+                        isLocalModelReady = localModelReady
+                    )
                 }
             }
         }
@@ -366,19 +320,10 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
             ?: isoDatetime
 
         viewModelScope.launch(Dispatchers.IO) {
-            setAlarmMutedPref(appContext, entity.id, false)
-            repo.updateAiEnrichment(
+            repo.setReminder(
                 id = entity.id,
-                title = entity.title,
-                summary = entity.summary,
-                category = entity.category,
-                tags = entity.tags,
                 detectedDatetime = isoDatetime,
-                reminderSnippet = resolvedSnippet,
-                todoItemsJson = entity.todoItemsJson,
-                processingTier = entity.processingTier,
-                processingStatus = entity.processingStatus,
-                errorMessage = entity.errorMessage
+                reminderSnippet = resolvedSnippet
             )
             ReminderAlarmScheduler.scheduleAtMillis(
                 context = appContext,
@@ -400,19 +345,32 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun cancelReminder() {
+    /**
+     * Deletes only the reminder attached to this memory while keeping the memory card
+     * and its saved capture file intact.
+     */
+    fun deleteReminder() {
         val state = _uiState.value
         val entity = state.entity ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            ReminderAlarmScheduler.cancelAlarm(appContext, entity.id)
-            setAlarmMutedPref(appContext, entity.id, true)
+            ReminderAlarmScheduler.deleteReminderOnly(appContext, entity.id)
             _uiState.update {
                 it.copy(
-                    isAlarmMuted = true,
+                    entity = it.entity?.copy(
+                        detectedDatetime = null,
+                        reminderSnippet = "",
+                        isAlarmMuted = false,
+                        isReminderDismissed = true
+                    ),
+                    ticketDetails = null,
+                    scheduledAlarmIso = null,
+                    scheduledAlarmDisplay = null,
+                    isAlarmMuted = false,
                     hasUpcomingAlarm = false,
-                    statusBannerMessage = "Reminder alarm cancelled"
+                    statusBannerMessage = "Reminder deleted"
                 )
             }
+            loadMemory(entity.id.toString(), isInitialOpen = false)
         }
     }
 
@@ -425,7 +383,7 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
             ?: entity.reminderSnippet.ifBlank { entity.title.ifBlank { "Upcoming reminder" } }
 
         viewModelScope.launch(Dispatchers.IO) {
-            setAlarmMutedPref(appContext, entity.id, nextMuted)
+            repo.setAlarmMuted(entity.id, nextMuted)
             val upcoming = if (nextMuted) {
                 ReminderAlarmScheduler.cancelAlarm(appContext, entity.id)
                 false
@@ -611,23 +569,30 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun clearStatusBanner() {
-        _uiState.update { it.copy(statusBannerMessage = null) }
+    fun deleteCurrentMemory(onDeleted: () -> Unit) {
+        val entity = _uiState.value.entity ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                ReminderAlarmScheduler.cancelAlarm(appContext, entity.id)
+                repo.deleteScreenshot(entity.id)
+                runCatching {
+                    val filesRoot = appContext.filesDir.canonicalFile
+                    val target = File(entity.filePath).canonicalFile
+                    if (target.path.startsWith(filesRoot.path) && target.exists()) {
+                        target.delete()
+                    }
+                }
+            }
+            onDeleted()
+        }
     }
 
-    private fun setAlarmMutedPref(context: Context, id: Long, muted: Boolean) {
-        context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("muted_$id", muted)
-            .apply()
+    fun clearStatusBanner() {
+        _uiState.update { it.copy(statusBannerMessage = null) }
     }
 
     private fun formatAnalyzedDate(timestampMs: Long): String {
         val formatter = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
         return "Analyzed: ${formatter.format(Date(timestampMs))}"
-    }
-
-    companion object {
-        private const val PREFS_ALARMS = "mindcore_alarm_prefs"
     }
 }

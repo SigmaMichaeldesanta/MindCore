@@ -37,12 +37,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,7 +64,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -72,12 +74,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.mindcore.oss.ai.ScreenshotAnalysisWorker
+import com.mindcore.oss.ui.compose.components.AddEditCategoryDialog
+import com.mindcore.oss.ui.compose.components.DeleteReminderConfirmDialog
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.MemoryImageOrPlaceholder
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.components.MindCorePillActionButton
-import com.mindcore.oss.ui.compose.components.MindCoreStatusBanner
+import com.mindcore.oss.ui.compose.components.MindCoreSnackbarHost
 import com.mindcore.oss.ui.compose.components.MindCoreTopAppBar
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.navigation.SharedTransitionKeys
@@ -108,8 +112,10 @@ fun RemindersScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val snackbarHostState = remember { SnackbarHostState() }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var editingCategoryItem by remember { mutableStateOf<ReminderUiItem?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<ReminderUiItem?>(null) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
 
     val groupedSections = remember(uiState.reminders, uiState.selectedTab) {
@@ -172,8 +178,8 @@ fun RemindersScreen(
                 navigationIcon = {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier
                             .padding(start = 4.dp)
                             .size(36.dp)
@@ -302,6 +308,7 @@ fun RemindersScreen(
                                     }
                                 },
                                 onCategoryClick = { editingCategoryItem = item },
+                                onDeleteClick = { pendingDeleteItem = item },
                                 modifier = cardModifier,
                                 imageModifier = imageModifier
                             )
@@ -312,13 +319,15 @@ fun RemindersScreen(
         }
 
         LaunchedEffect(statusBanner) {
-            if (statusBanner != null) {
-                delay(2400L)
-                statusBanner = null
-            }
+            val msg = statusBanner ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+            statusBanner = null
         }
-        MindCoreStatusBanner(
-            message = statusBanner,
+        MindCoreSnackbarHost(
+            hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 80.dp + navBarBottom + 16.dp)
@@ -347,16 +356,30 @@ fun RemindersScreen(
         }
 
         if (showAddCategoryDialog) {
-            RemindersAddCategoryDialog(
-                onAdd = { rawName ->
-                    val result = viewModel.addCustomCategory(rawName)
+            AddEditCategoryDialog(
+                existingItem = null,
+                onDismiss = { showAddCategoryDialog = false },
+                onSave = { rawName, iconKey, emoji ->
+                    val result = viewModel.addCustomCategory(rawName, iconKey, emoji)
                     if (result.first) {
                         showAddCategoryDialog = false
                         statusBanner = "Added category \"${rawName.trim()}\""
+                    } else {
+                        statusBanner = result.second ?: "Could not add category"
                     }
-                    result
-                },
-                onDismiss = { showAddCategoryDialog = false }
+                }
+            )
+        }
+
+        pendingDeleteItem?.let { target ->
+            DeleteReminderConfirmDialog(
+                title = target.title,
+                onDismiss = { pendingDeleteItem = null },
+                onConfirm = {
+                    pendingDeleteItem = null
+                    viewModel.deleteReminder(target)
+                    statusBanner = "Reminder deleted"
+                }
             )
         }
     }
@@ -520,58 +543,6 @@ private fun RemindersNewSplitButton(
 }
 
 @Composable
-private fun RemindersAddCategoryDialog(
-    onAdd: (String) -> Pair<Boolean, String?>,
-    onDismiss: () -> Unit
-) {
-    var categoryName by remember { mutableStateOf("") }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = MindCoreShapeTokens.Dialog,
-        title = {
-            Text(
-                text = "Add Category",
-                style = MaterialTheme.typography.headlineSmall
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = categoryName,
-                onValueChange = {
-                    categoryName = it
-                    errorText = null
-                },
-                label = { Text("Category name") },
-                placeholder = { Text("e.g. Homework") },
-                singleLine = true,
-                isError = errorText != null,
-                supportingText = errorText?.let { msg -> { Text(msg) } },
-                shape = MindCoreShapeTokens.Field,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val (ok, err) = onAdd(categoryName)
-                    if (!ok) errorText = err
-                },
-                enabled = categoryName.isNotBlank()
-            ) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
-}
-
-@Composable
 private fun ReminderSegmentedTabs(
     selectedTab: ReminderTab,
     onSelectTab: (ReminderTab) -> Unit,
@@ -711,6 +682,7 @@ private fun ReminderCard(
     onClick: () -> Unit,
     onToggleAlarm: () -> Unit,
     onCategoryClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
     imageModifier: Modifier = Modifier
 ) {
@@ -803,8 +775,7 @@ private fun ReminderCard(
                     ) {
                         Text(
                             text = item.priority.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
@@ -854,7 +825,7 @@ private fun ReminderCard(
                             )
                             Text(
                                 text = item.dateTimeChipLabel,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -887,9 +858,41 @@ private fun ReminderCard(
                             )
                             Text(
                                 text = item.categoryLabel,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    val deleteInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        shape = MindCoreShapeTokens.Chip,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .expressivePressScale(deleteInteraction, pressedScale = 0.93f)
+                            .clip(MindCoreShapeTokens.Chip)
+                            .clickable(
+                                interactionSource = deleteInteraction,
+                                indication = ripple(),
+                                onClick = onDeleteClick
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MindCoreIcon(
+                                imageVector = MindCoreIcons.Delete,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Delete",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
                             )
                         }
                     }

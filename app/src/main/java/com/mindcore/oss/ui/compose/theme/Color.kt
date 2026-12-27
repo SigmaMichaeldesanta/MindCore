@@ -4,78 +4,122 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-// Light Scheme (Fallback: Green)
-val LightPrimary = Color(0xFF1E6B43)
-val LightOnPrimary = Color(0xFFFFFFFF)
-val LightPrimaryContainer = Color(0xFFB8F3CC)
-val LightOnPrimaryContainer = Color(0xFF002110)
+// Material palette generated from seed #03516B (vibrant scheme, 2025 color spec).
+// Light scheme values from "recolorize App.txt".
+val LightPrimary = Color(0xFF006382)
+val LightOnPrimary = Color(0xFFE6F5FF)
+val LightPrimaryContainer = Color(0xFF00C4FF)
+val LightOnPrimaryContainer = Color(0xFF00394D)
+val LightInversePrimary = Color(0xFF00C4FF)
 
-val LightSecondary = Color(0xFF4A6353)
-val LightOnSecondary = Color(0xFFFFFFFF)
-val LightSecondaryContainer = Color(0xFFD6E8DB)
-val LightOnSecondaryContainer = Color(0xFF0E2015)
+val LightSecondary = Color(0xFF00618D)
+val LightOnSecondary = Color(0xFFE9F4FF)
+val LightSecondaryContainer = Color(0xFFA4D8FF)
+val LightOnSecondaryContainer = Color(0xFF004C6F)
 
-val LightTertiary = Color(0xFF396573)
-val LightOnTertiary = Color(0xFFFFFFFF)
-val LightTertiaryContainer = Color(0xFFC2E8FF)
-val LightOnTertiaryContainer = Color(0xFF001E2C)
+val LightTertiary = Color(0xFF4551B7)
+val LightOnTertiary = Color(0xFFF3F1FF)
+val LightTertiaryContainer = Color(0xFFA1AAFF)
+val LightOnTertiaryContainer = Color(0xFF13208B)
 
-val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow = Color(0xFFF5F7F5)
-val LightSurfaceContainer = Color(0xFFEEF1EE)
-val LightSurfaceContainerHigh = Color(0xFFE5EAE6)
-val LightSurfaceContainerHighest = Color(0xFFDCE2DD)
+val LightBackground = Color(0xFFF1F7FF)
+val LightOnBackground = Color(0xFF00324B)
+val LightSurface = Color(0xFFF1F7FF)
+val LightOnSurface = Color(0xFF00324B)
+val LightSurfaceVariant = Color(0xFFBDE1FF)
+val LightOnSurfaceVariant = Color(0xFF395F7A)
+val LightSurfaceTint = Color(0xFF006382)
 
-val LightOnSurface = Color(0xFF181C19)
-val LightOnSurfaceVariant = Color(0xFF424943)
-val LightOutline = Color(0xFF6E7770)
-val LightOutlineVariant = Color(0xFFC2C9C3)
+val LightInverseSurface = Color(0xFF00101B)
+val LightInverseOnSurface = Color(0xFFD6E4F0)
 
-val LightInverseSurface = Color(0xFF2D322E)
-val LightInverseOnSurface = Color(0xFFF0F2EF)
-val LightInversePrimary = Color(0xFF96D5A7)
+val LightError = Color(0xFFB31B25)
+val LightOnError = Color(0xFFFFEFEE)
+val LightErrorContainer = Color(0xFFFB5151)
+val LightOnErrorContainer = Color(0xFF570008)
 
-val LightError = Color(0xFFBA1A1A)
-val LightOnError = Color(0xFFFFFFFF)
-val LightErrorContainer = Color(0xFFFFDAD6)
-val LightOnErrorContainer = Color(0xFF410002)
+val LightOutline = Color(0xFF557B97)
+val LightOutlineVariant = Color(0xFF8BB2D0)
+val LightScrim = Color(0xFF000000)
 
-// Dark Scheme (Fallback: Green)
-val DarkPrimary = Color(0xFF96D5A7)
-val DarkOnPrimary = Color(0xFF00391D)
-val DarkPrimaryContainer = Color(0xFF2E6A45)
-val DarkOnPrimaryContainer = Color(0xFFB1F1C2)
+val LightSurfaceBright = Color(0xFFF1F7FF)
+val LightSurfaceContainer = Color(0xFFD4EBFF)
+val LightSurfaceContainerHigh = Color(0xFFC9E6FF)
+val LightSurfaceContainerHighest = Color(0xFFBDE1FF)
+val LightSurfaceContainerLow = Color(0xFFE5F2FF)
+val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val LightSurfaceDim = Color(0xFFABDAFF)
 
-val DarkSecondary = Color(0xFFB3CDB7)
-val DarkOnSecondary = Color(0xFF1F3526)
-val DarkSecondaryContainer = Color(0xFF354C3B)
-val DarkOnSecondaryContainer = Color(0xFFCFE9D3)
+val LightPrimaryFixed = Color(0xFF00C4FF)
+val LightPrimaryFixedDim = Color(0xFF00B6EC)
+val LightOnPrimaryFixed = Color(0xFF00212E)
+val LightOnPrimaryFixedVariant = Color(0xFF004359)
+val LightSecondaryFixed = Color(0xFFA4D8FF)
+val LightSecondaryFixedDim = Color(0xFF82CBFF)
+val LightOnSecondaryFixed = Color(0xFF003853)
+val LightOnSecondaryFixedVariant = Color(0xFF00567D)
+val LightTertiaryFixed = Color(0xFFA1AAFF)
+val LightTertiaryFixedDim = Color(0xFF909BFF)
+val LightOnTertiaryFixed = Color(0xFF00075B)
+val LightOnTertiaryFixedVariant = Color(0xFF1F2B94)
 
-val DarkTertiary = Color(0xFFA0CFDA)
-val DarkOnTertiary = Color(0xFF00363E)
-val DarkTertiaryContainer = Color(0xFF004D67)
-val DarkOnTertiaryContainer = Color(0xFFC2E8FF)
+// Dark scheme values from "recolorize App.txt".
+val DarkPrimary = Color(0xFF66D0FF)
+val DarkOnPrimary = Color(0xFF00445A)
+val DarkPrimaryContainer = Color(0xFF00C4FF)
+val DarkOnPrimaryContainer = Color(0xFF00394D)
+val DarkInversePrimary = Color(0xFF006787)
 
-val DarkSurface = Color(0xFF111411)
-val DarkSurfaceContainerLowest = Color(0xFF0C0F0C)
-val DarkSurfaceContainerLow = Color(0xFF191C19)
-val DarkSurfaceContainer = Color(0xFF1D201D)
-val DarkSurfaceContainerHigh = Color(0xFF272B27)
-val DarkSurfaceContainerHighest = Color(0xFF323632)
+val DarkSecondary = Color(0xFF2EB5FD)
+val DarkOnSecondary = Color(0xFF003047)
+val DarkSecondaryContainer = Color(0xFF006491)
+val DarkOnSecondaryContainer = Color(0xFFF3F8FF)
 
-val DarkOnSurface = Color(0xFFE1E3DE)
-val DarkOnSurfaceVariant = Color(0xFFC0C9BF)
-val DarkOutline = Color(0xFF8A938A)
-val DarkOutlineVariant = Color(0xFF404941)
+val DarkTertiary = Color(0xFF97A1FF)
+val DarkOnTertiary = Color(0xFF071685)
+val DarkTertiaryContainer = Color(0xFF8692FD)
+val DarkOnTertiaryContainer = Color(0xFF000A6A)
 
-val DarkInverseSurface = Color(0xFFE1E3DE)
-val DarkInverseOnSurface = Color(0xFF2E312E)
-val DarkInversePrimary = Color(0xFF2E6A45)
+val DarkBackground = Color(0xFF00101B)
+val DarkOnBackground = Color(0xFFCFE9FF)
+val DarkSurface = Color(0xFF00101B)
+val DarkOnSurface = Color(0xFFCFE9FF)
+val DarkSurfaceVariant = Color(0xFF00293E)
+val DarkOnSurfaceVariant = Color(0xFF89B0CE)
+val DarkSurfaceTint = Color(0xFF66D0FF)
 
-val DarkError = Color(0xFFFFB4AB)
-val DarkOnError = Color(0xFF690005)
-val DarkErrorContainer = Color(0xFF93000A)
-val DarkOnErrorContainer = Color(0xFFFFDAD6)
+val DarkInverseSurface = Color(0xFFF6FAFF)
+val DarkInverseOnSurface = Color(0xFF325974)
+
+val DarkError = Color(0xFFFF716C)
+val DarkOnError = Color(0xFF490006)
+val DarkErrorContainer = Color(0xFF9F0519)
+val DarkOnErrorContainer = Color(0xFFFFA8A3)
+
+val DarkOutline = Color(0xFF537A96)
+val DarkOutlineVariant = Color(0xFF234C66)
+val DarkScrim = Color(0xFF000000)
+
+val DarkSurfaceBright = Color(0xFF002F47)
+val DarkSurfaceContainer = Color(0xFF001C2C)
+val DarkSurfaceContainerHigh = Color(0xFF002235)
+val DarkSurfaceContainerHighest = Color(0xFF00293E)
+val DarkSurfaceContainerLow = Color(0xFF001523)
+val DarkSurfaceContainerLowest = Color(0xFF000000)
+val DarkSurfaceDim = Color(0xFF00101B)
+
+val DarkPrimaryFixed = Color(0xFF00C4FF)
+val DarkPrimaryFixedDim = Color(0xFF00B6EC)
+val DarkOnPrimaryFixed = Color(0xFF00212E)
+val DarkOnPrimaryFixedVariant = Color(0xFF004359)
+val DarkSecondaryFixed = Color(0xFFA4D8FF)
+val DarkSecondaryFixedDim = Color(0xFF82CBFF)
+val DarkOnSecondaryFixed = Color(0xFF003853)
+val DarkOnSecondaryFixedVariant = Color(0xFF00567D)
+val DarkTertiaryFixed = Color(0xFFA1AAFF)
+val DarkTertiaryFixedDim = Color(0xFF909BFF)
+val DarkOnTertiaryFixed = Color(0xFF00075B)
+val DarkOnTertiaryFixedVariant = Color(0xFF1F2B94)
 
 // Rotating RGBY gradient border colors for newly analyzed / opened Memory Card Summary box
 val RgbyBorderColors: List<Color> = listOf(
@@ -86,11 +130,12 @@ val RgbyBorderColors: List<Color> = listOf(
     Color(0xFFEA4335)  // Wrap cleanly back to Red
 )
 
-val LightGreenColorScheme = lightColorScheme(
+val LightBlueColorScheme = lightColorScheme(
     primary = LightPrimary,
     onPrimary = LightOnPrimary,
     primaryContainer = LightPrimaryContainer,
     onPrimaryContainer = LightOnPrimaryContainer,
+    inversePrimary = LightInversePrimary,
     secondary = LightSecondary,
     onSecondary = LightOnSecondary,
     secondaryContainer = LightSecondaryContainer,
@@ -99,35 +144,49 @@ val LightGreenColorScheme = lightColorScheme(
     onTertiary = LightOnTertiary,
     tertiaryContainer = LightTertiaryContainer,
     onTertiaryContainer = LightOnTertiaryContainer,
-    background = LightSurface,
-    onBackground = LightOnSurface,
+    background = LightBackground,
+    onBackground = LightOnBackground,
     surface = LightSurface,
     onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceContainerHighest,
+    surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightOnSurfaceVariant,
-    surfaceDim = LightSurfaceContainerHighest,
-    surfaceBright = LightSurface,
-    surfaceContainerLowest = LightSurface,
-    surfaceContainerLow = LightSurfaceContainerLow,
-    surfaceContainer = LightSurfaceContainer,
-    surfaceContainerHigh = LightSurfaceContainerHigh,
-    surfaceContainerHighest = LightSurfaceContainerHighest,
-    outline = LightOutline,
-    outlineVariant = LightOutlineVariant,
+    surfaceTint = LightSurfaceTint,
     inverseSurface = LightInverseSurface,
     inverseOnSurface = LightInverseOnSurface,
-    inversePrimary = LightInversePrimary,
     error = LightError,
     onError = LightOnError,
     errorContainer = LightErrorContainer,
-    onErrorContainer = LightOnErrorContainer
+    onErrorContainer = LightOnErrorContainer,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant,
+    scrim = LightScrim,
+    surfaceBright = LightSurfaceBright,
+    surfaceContainer = LightSurfaceContainer,
+    surfaceContainerHigh = LightSurfaceContainerHigh,
+    surfaceContainerHighest = LightSurfaceContainerHighest,
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainerLowest = LightSurfaceContainerLowest,
+    surfaceDim = LightSurfaceDim,
+    primaryFixed = LightPrimaryFixed,
+    primaryFixedDim = LightPrimaryFixedDim,
+    onPrimaryFixed = LightOnPrimaryFixed,
+    onPrimaryFixedVariant = LightOnPrimaryFixedVariant,
+    secondaryFixed = LightSecondaryFixed,
+    secondaryFixedDim = LightSecondaryFixedDim,
+    onSecondaryFixed = LightOnSecondaryFixed,
+    onSecondaryFixedVariant = LightOnSecondaryFixedVariant,
+    tertiaryFixed = LightTertiaryFixed,
+    tertiaryFixedDim = LightTertiaryFixedDim,
+    onTertiaryFixed = LightOnTertiaryFixed,
+    onTertiaryFixedVariant = LightOnTertiaryFixedVariant
 )
 
-val DarkGreenColorScheme = darkColorScheme(
+val DarkBlueColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
     onPrimaryContainer = DarkOnPrimaryContainer,
+    inversePrimary = DarkInversePrimary,
     secondary = DarkSecondary,
     onSecondary = DarkOnSecondary,
     secondaryContainer = DarkSecondaryContainer,
@@ -136,26 +195,55 @@ val DarkGreenColorScheme = darkColorScheme(
     onTertiary = DarkOnTertiary,
     tertiaryContainer = DarkTertiaryContainer,
     onTertiaryContainer = DarkOnTertiaryContainer,
-    background = DarkSurface,
-    onBackground = DarkOnSurface,
+    background = DarkBackground,
+    onBackground = DarkOnBackground,
     surface = DarkSurface,
     onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceContainerHighest,
+    surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkOnSurfaceVariant,
-    surfaceDim = DarkSurface,
-    surfaceBright = DarkSurfaceContainerHighest,
-    surfaceContainerLowest = DarkSurfaceContainerLowest,
-    surfaceContainerLow = DarkSurfaceContainerLow,
-    surfaceContainer = DarkSurfaceContainer,
-    surfaceContainerHigh = DarkSurfaceContainerHigh,
-    surfaceContainerHighest = DarkSurfaceContainerHighest,
-    outline = DarkOutline,
-    outlineVariant = DarkOutlineVariant,
+    surfaceTint = DarkSurfaceTint,
     inverseSurface = DarkInverseSurface,
     inverseOnSurface = DarkInverseOnSurface,
-    inversePrimary = DarkInversePrimary,
     error = DarkError,
     onError = DarkOnError,
     errorContainer = DarkErrorContainer,
-    onErrorContainer = DarkOnErrorContainer
+    onErrorContainer = DarkOnErrorContainer,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
+    scrim = DarkScrim,
+    surfaceBright = DarkSurfaceBright,
+    surfaceContainer = DarkSurfaceContainer,
+    surfaceContainerHigh = DarkSurfaceContainerHigh,
+    surfaceContainerHighest = DarkSurfaceContainerHighest,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainerLowest = DarkSurfaceContainerLowest,
+    surfaceDim = DarkSurfaceDim,
+    primaryFixed = DarkPrimaryFixed,
+    primaryFixedDim = DarkPrimaryFixedDim,
+    onPrimaryFixed = DarkOnPrimaryFixed,
+    onPrimaryFixedVariant = DarkOnPrimaryFixedVariant,
+    secondaryFixed = DarkSecondaryFixed,
+    secondaryFixedDim = DarkSecondaryFixedDim,
+    onSecondaryFixed = DarkOnSecondaryFixed,
+    onSecondaryFixedVariant = DarkOnSecondaryFixedVariant,
+    tertiaryFixed = DarkTertiaryFixed,
+    tertiaryFixedDim = DarkTertiaryFixedDim,
+    onTertiaryFixed = DarkOnTertiaryFixed,
+    onTertiaryFixedVariant = DarkOnTertiaryFixedVariant
+)
+
+// OLED black variant of the dark scheme: pure black surfaces with neutral near-black containers.
+val DarkOledBlackColorScheme = DarkBlueColorScheme.copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceDim = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF060A0E),
+    surfaceContainer = Color(0xFF0B1015),
+    surfaceContainerHigh = Color(0xFF11161C),
+    surfaceContainerHighest = Color(0xFF171D23),
+    surfaceBright = Color(0xFF1D242B),
+    surfaceVariant = Color(0xFF131A20),
+    inverseSurface = Color(0xFFEAF2F8),
+    inverseOnSurface = Color(0xFF1B232B)
 )

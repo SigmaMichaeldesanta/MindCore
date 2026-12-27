@@ -1,13 +1,14 @@
 package com.mindcore.oss.alarm
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.mindcore.oss.data.db.MindCoreRepository
-import com.mindcore.oss.ui.detail.MemoryDetailActivity
+import com.mindcore.oss.ui.main.MainActivity
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -18,12 +19,11 @@ import java.util.Locale
  *   system alarm indicator, wakes the device reliably from Doze, and fires precisely on time.
  * - Gracefully falls back to [AlarmManager.setExactAndAllowWhileIdle] /
  *   [AlarmManager.setAndAllowWhileIdle] if exact-alarm permission is denied.
- * - Respects per-reminder mute state stored in `mindcore_alarm_prefs`.
+ * - Respects per-reminder mute state stored in SQLite (`screenshots.is_alarm_muted`).
  */
 object ReminderAlarmScheduler {
 
     private const val TAG = "ReminderAlarmScheduler"
-    private const val PREFS_ALARMS = "mindcore_alarm_prefs"
     const val DEFAULT_SNOOZE_MINUTES = 10
 
     fun canScheduleExactAlarms(context: Context): Boolean {
@@ -36,9 +36,11 @@ object ReminderAlarmScheduler {
     }
 
     fun isAlarmMuted(context: Context, screenshotId: Long): Boolean {
-        return context.applicationContext
-            .getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-            .getBoolean("muted_$screenshotId", false)
+        return MindCoreRepository.getInstance(context).isAlarmMuted(screenshotId)
+    }
+
+    fun isReminderDismissed(context: Context, screenshotId: Long): Boolean {
+        return MindCoreRepository.getInstance(context).isReminderDismissed(screenshotId)
     }
 
     fun scheduleIfUpcoming(
@@ -48,7 +50,7 @@ object ReminderAlarmScheduler {
         snippet: String,
         isoDatetime: String?
     ) {
-        if (isAlarmMuted(context, screenshotId)) return
+        if (isReminderDismissed(context, screenshotId) || isAlarmMuted(context, screenshotId)) return
         val triggerAtMillis = parseDatetimeMillis(isoDatetime) ?: return
         if (triggerAtMillis <= System.currentTimeMillis()) return
         scheduleAtMillis(context, screenshotId, title, snippet, triggerAtMillis)
@@ -111,6 +113,21 @@ object ReminderAlarmScheduler {
     }
 
     /**
+     * Deletes only the reminder attached to [screenshotId] (cancelling its alarm and any posted
+     * notification, clearing reminder metadata, and preventing automatic re-detection) while
+     * keeping the underlying memory card, capture file, and collections intact.
+     */
+    fun deleteReminderOnly(context: Context, screenshotId: Long): Boolean {
+        val appCtx = context.applicationContext
+        cancelAlarm(appCtx, screenshotId)
+        runCatching {
+            appCtx.getSystemService(NotificationManager::class.java)
+                ?.cancel(ReminderAlarmReceiver.notificationIdFor(screenshotId))
+        }
+        return MindCoreRepository.getInstance(appCtx).clearReminder(screenshotId)
+    }
+
+    /**
      * Reschedules all future unmuted alarms from SQLite (called on boot, time/timezone change,
      * exact alarm permission granted, or app upgrade backfill).
      */
@@ -121,11 +138,12 @@ object ReminderAlarmScheduler {
         val now = System.currentTimeMillis()
         var count = 0
         for (entity in all) {
+            if (entity.isReminderDismissed) continue
             val rawIso = entity.detectedDatetime
             if (rawIso.isNullOrBlank()) continue
             val millis = parseDatetimeMillis(rawIso) ?: continue
             if (millis <= now) continue
-            if (isAlarmMuted(appCtx, entity.id)) continue
+            if (entity.isAlarmMuted) continue
             val title = entity.title.ifBlank { "Upcoming Reminder" }
             val snippet = entity.reminderSnippet.ifBlank { entity.summary.take(90) }
                 .ifBlank { "Scheduled memory reminder" }
@@ -200,10 +218,10 @@ object ReminderAlarmScheduler {
         context: Context,
         screenshotId: Long
     ): PendingIntent {
-        val intent = Intent(context, MemoryDetailActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (screenshotId > 0L) {
-                putExtra(MemoryDetailActivity.EXTRA_MEMORY_ID, screenshotId.toString())
+                putExtra(MainActivity.EXTRA_INITIAL_MEMORY_ID, screenshotId.toString())
             }
         }
         return PendingIntent.getActivity(

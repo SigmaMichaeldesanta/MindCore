@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +31,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +56,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -69,7 +71,7 @@ import com.mindcore.oss.ui.compose.components.MemoryImageOrPlaceholder
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.components.MindCorePillActionButton
-import com.mindcore.oss.ui.compose.components.MindCoreStatusBanner
+import com.mindcore.oss.ui.compose.components.MindCoreSnackbarHost
 import com.mindcore.oss.ui.compose.components.MindCoreTopAppBar
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
@@ -90,6 +92,7 @@ fun CollectionsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var createError by remember { mutableStateOf<String?>(null) }
@@ -164,8 +167,8 @@ fun CollectionsScreen(
                 navigationIcon = {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier
                             .padding(start = 4.dp)
                             .size(36.dp)
@@ -253,13 +256,15 @@ fun CollectionsScreen(
         }
 
         LaunchedEffect(uiState.statusMessage) {
-            if (uiState.statusMessage != null) {
-                delay(2500L)
-                viewModel.consumeStatusMessage()
-            }
+            val msg = uiState.statusMessage ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+            viewModel.consumeStatusMessage()
         }
-        MindCoreStatusBanner(
-            message = uiState.statusMessage,
+        MindCoreSnackbarHost(
+            hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 80.dp + navBarBottom + 16.dp)
@@ -349,7 +354,9 @@ fun CollectionsScreen(
                                 MemoryFeedCard(
                                     title = memory.title,
                                     summary = memory.summary,
-                                    imagePath = memory.imagePath,
+                                    imagePath = if (memory.isAudioMemo) null else memory.imagePath,
+                                    isAudioMemo = memory.isAudioMemo,
+                                    audioPath = memory.audioPath,
                                     onClick = {
                                         viewModel.dismissSelectedCollection()
                                         onOpenMemory(memory.memoryId, false)
@@ -404,8 +411,8 @@ private fun FeaturedCollectionCard(
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Card,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(
             modifier = Modifier
@@ -425,7 +432,7 @@ private fun FeaturedCollectionCard(
             } else {
                 Surface(
                     shape = MindCoreShapeTokens.Box,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.28f),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(96.dp)
                 ) {
@@ -445,7 +452,7 @@ private fun FeaturedCollectionCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
                     Row(
@@ -461,7 +468,7 @@ private fun FeaturedCollectionCard(
                         )
                         Text(
                             text = if (collection.isAutoGrouped) "Auto-Grouped" else "Featured",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
@@ -472,7 +479,7 @@ private fun FeaturedCollectionCard(
                     text = collection.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -480,7 +487,7 @@ private fun FeaturedCollectionCard(
                 Text(
                     text = collection.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -493,12 +500,12 @@ private fun FeaturedCollectionCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
                         Text(
                             text = countText,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -529,16 +536,16 @@ private fun CollectionGridCard(
     val badgeContent: Color
     when {
         collection.isAutoGrouped -> {
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            badgeContainer = MaterialTheme.colorScheme.primary
-            badgeContent = MaterialTheme.colorScheme.onPrimary
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            contentColor = MaterialTheme.colorScheme.onSurface
+            badgeContainer = MaterialTheme.colorScheme.primaryContainer
+            badgeContent = MaterialTheme.colorScheme.onPrimaryContainer
         }
         useTertiaryTint -> {
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-            badgeContainer = MaterialTheme.colorScheme.surface
-            badgeContent = MaterialTheme.colorScheme.onSurface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            contentColor = MaterialTheme.colorScheme.onSurface
+            badgeContainer = MaterialTheme.colorScheme.tertiaryContainer
+            badgeContent = MaterialTheme.colorScheme.onTertiaryContainer
         }
         else -> {
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -600,15 +607,15 @@ private fun CollectionGridCard(
                 } else {
                     Surface(
                         shape = MindCoreShapeTokens.Box,
-                        color = if (useTertiaryTint) {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        color = when {
+                            collection.isAutoGrouped -> MaterialTheme.colorScheme.primaryContainer
+                            useTertiaryTint -> MaterialTheme.colorScheme.tertiaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         },
-                        contentColor = if (useTertiaryTint) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
+                        contentColor = when {
+                            collection.isAutoGrouped -> MaterialTheme.colorScheme.onPrimaryContainer
+                            useTertiaryTint -> MaterialTheme.colorScheme.onTertiaryContainer
+                            else -> MaterialTheme.colorScheme.onSurface
                         },
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -627,7 +634,7 @@ private fun CollectionGridCard(
                 if (collection.isAutoGrouped) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         Row(
@@ -643,7 +650,7 @@ private fun CollectionGridCard(
                             )
                             Text(
                                 text = "Auto-Grouped",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -678,7 +685,7 @@ private fun CollectionGridCard(
                 ) {
                     Text(
                         text = countText,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -698,24 +705,22 @@ fun CreateCollectionDialog(
     var name by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MindCoreShapeTokens.Dialog,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
-        ) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MindCoreShapeTokens.Dialog,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Create Collection",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Create Collection",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -735,26 +740,22 @@ fun CreateCollectionDialog(
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onCreate(name, description) },
-                        enabled = name.isNotBlank()
-                    ) {
-                        Text("Create")
-                    }
-                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onCreate(name, description) },
+                enabled = name.isNotBlank()
+            ) {
+                Text("Create")
             }
         }
-    }
+    )
 }
 
 private fun memoryCountLabel(count: Int): String {

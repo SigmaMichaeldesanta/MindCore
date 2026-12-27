@@ -145,6 +145,21 @@ class OpenAiCompatibleAnalyzer(
         val thinkingApplied: Boolean
     )
 
+    suspend fun analyzeTranscript(
+        transcript: String,
+        existingCollections: List<String>
+    ): Result<ScreenshotAnalysisResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rawJson = summarizeTranscriptWithChat(transcript, existingCollections)
+            val parsed = parseAnalysisResult(rawJson, existingCollections, fallbackTitle = "Voice Memo")
+            if (parsed.transcript.isNullOrBlank()) {
+                parsed.copy(transcript = transcript)
+            } else {
+                parsed
+            }
+        }
+    }
+
     suspend fun analyzeAudio(
         audioFile: File,
         audioBase64Wav: String,

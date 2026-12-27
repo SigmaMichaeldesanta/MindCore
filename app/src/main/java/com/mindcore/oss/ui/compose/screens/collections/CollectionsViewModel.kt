@@ -32,7 +32,9 @@ data class CollectionMemoryUiItem(
     val memoryId: String,
     val title: String,
     val summary: String,
-    val imagePath: String?
+    val imagePath: String?,
+    val isAudioMemo: Boolean = false,
+    val audioPath: String? = null
 )
 
 @Immutable
@@ -96,7 +98,9 @@ class CollectionsViewModel(application: Application) : AndroidViewModel(applicat
                             memoryId = mem.id,
                             title = mem.title,
                             summary = mem.summary,
-                            imagePath = mem.imagePaths.firstOrNull()
+                            imagePath = mem.imagePaths.firstOrNull(),
+                            isAudioMemo = entity.isAudioMemo(),
+                            audioPath = mem.audioPath
                         )
                     }
             }

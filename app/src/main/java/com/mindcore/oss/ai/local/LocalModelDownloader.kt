@@ -15,10 +15,12 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.zip.GZIPInputStream
 
 sealed class LocalModelDownloadState {
     data object Idle : LocalModelDownloadState()
@@ -135,13 +137,14 @@ class LocalModelDownloader private constructor(context: Context) {
 
                     val targetFile = LocalModelSupport.artifactFile(appContext, artifact)
                     val partFile = LocalModelSupport.artifactPartialFile(appContext, artifact)
+                    val gzPartFile = File(targetFile.parentFile, "${artifact.localFilename}.gz.part")
 
                     // Skip already-valid files when resuming/retrying a multi-file model.
                     if (
                         artifactsToDownload.size > 1 &&
                         LocalModelSupport.isValidFile(targetFile, artifact.sizeBytes)
                     ) {
-                        completedBytes += targetFile.length()
+                        completedBytes += if (artifact.decompressGzip) artifact.sizeBytes else targetFile.length()
                         _state.value = LocalModelDownloadState.Downloading(
                             modelId = spec.id,
                             downloadedBytes = completedBytes,
@@ -150,9 +153,11 @@ class LocalModelDownloader private constructor(context: Context) {
                         continue
                     }
 
-                    currentPartFile = partFile
-                    activePartFile.set(partFile)
+                    val downloadTargetFile = if (artifact.decompressGzip) gzPartFile else partFile
+                    currentPartFile = downloadTargetFile
+                    activePartFile.set(downloadTargetFile)
                     if (partFile.exists()) partFile.delete()
+                    if (gzPartFile.exists()) gzPartFile.delete()
 
                     val reqBuilder = Request.Builder()
                         .url(url)
@@ -206,7 +211,7 @@ class LocalModelDownloader private constructor(context: Context) {
                         var fileDownloaded = 0L
 
                         body.byteStream().use { input ->
-                            FileOutputStream(partFile).use { output ->
+                            FileOutputStream(downloadTargetFile).use { output ->
                                 while (isActive) {
                                     val read = input.read(buffer)
                                     if (read == -1) break
@@ -229,9 +234,34 @@ class LocalModelDownloader private constructor(context: Context) {
                         }
 
                         if (!isActive) {
+                            downloadTargetFile.delete()
                             partFile.delete()
                             _state.value = LocalModelDownloadState.Cancelled(spec.id)
                             return@launch
+                        }
+
+                        if (artifact.decompressGzip) {
+                            currentPartFile = partFile
+                            activePartFile.set(partFile)
+                            try {
+                                GZIPInputStream(FileInputStream(gzPartFile)).use { gzipIn ->
+                                    FileOutputStream(partFile).use { out ->
+                                        while (isActive) {
+                                            val read = gzipIn.read(buffer)
+                                            if (read == -1) break
+                                            out.write(buffer, 0, read)
+                                        }
+                                        out.fd.sync()
+                                    }
+                                }
+                            } finally {
+                                gzPartFile.delete()
+                            }
+                            if (!isActive) {
+                                partFile.delete()
+                                _state.value = LocalModelDownloadState.Cancelled(spec.id)
+                                return@launch
+                            }
                         }
 
                         if (targetFile.exists()) targetFile.delete()

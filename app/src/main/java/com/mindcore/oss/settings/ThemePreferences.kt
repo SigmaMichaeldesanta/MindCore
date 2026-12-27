@@ -24,6 +24,7 @@ object ThemePreferences {
     private const val PREFS_NAME = "mindcore_theme_prefs"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_MATERIAL_YOU = "material_you_enabled"
+    private const val KEY_OLED_BLACK = "oled_black_enabled"
 
     fun getThemeMode(context: Context): ThemeMode {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,6 +48,18 @@ object ThemePreferences {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_MATERIAL_YOU, enabled)
+            .apply()
+    }
+
+    fun isOledBlackEnabled(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_OLED_BLACK, false)
+    }
+
+    fun setOledBlackEnabled(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_OLED_BLACK, enabled)
             .apply()
     }
 

@@ -123,10 +123,18 @@ class ScreenshotAnalysisWorker(
                 } else {
                     result.rawCategory
                 }
-                val finalDatetime = result.detectedDatetime?.takeIf { it.isNotBlank() }
-                    ?: localTicket.detectedDatetime
-                val finalSnippet = result.reminderSnippet.orEmpty().ifBlank {
-                    localTicket.reminderSnippet.orEmpty()
+                val finalDatetime = if (screenshot.isReminderDismissed) {
+                    null
+                } else {
+                    result.detectedDatetime?.takeIf { it.isNotBlank() }
+                        ?: localTicket.detectedDatetime
+                }
+                val finalSnippet = if (screenshot.isReminderDismissed) {
+                    ""
+                } else {
+                    result.reminderSnippet.orEmpty().ifBlank {
+                        localTicket.reminderSnippet.orEmpty()
+                    }
                 }
                 val finalTags = (result.tags + localTicket.tags).distinct().take(5)
                 val todoJson = TodoJsonHelper.fromStrings(screenshotId, result.todoItems)
@@ -303,10 +311,18 @@ class ScreenshotAnalysisWorker(
             ?: screenshot.title.ifBlank { "Upcoming Reminder" }
         val mergedCategory = extracted.category?.wireValue
             ?: screenshot.category.ifBlank { "other" }
-        val mergedDatetime = screenshot.detectedDatetime?.takeIf { it.isNotBlank() }
-            ?: extracted.detectedDatetime
-        val mergedSnippet = extracted.reminderSnippet.orEmpty().ifBlank {
-            screenshot.reminderSnippet
+        val mergedDatetime = if (screenshot.isReminderDismissed) {
+            null
+        } else {
+            screenshot.detectedDatetime?.takeIf { it.isNotBlank() }
+                ?: extracted.detectedDatetime
+        }
+        val mergedSnippet = if (screenshot.isReminderDismissed) {
+            ""
+        } else {
+            extracted.reminderSnippet.orEmpty().ifBlank {
+                screenshot.reminderSnippet
+            }
         }
         val mergedSummary = screenshot.summary.ifBlank {
             mergedSnippet.ifBlank { screenshot.ocrText.lineSequence().take(3).joinToString(" ").take(140) }

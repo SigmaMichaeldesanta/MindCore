@@ -19,6 +19,7 @@ import com.mindcore.oss.ai.local.LocalModelTier
 import com.mindcore.oss.ai.local.OptimizedLiteRtEngine
 import com.mindcore.oss.ai.local.RamCompatibility
 import com.mindcore.oss.ai.local.TierCompatibility
+import com.mindcore.oss.ai.local.TinyAsrEngine
 import com.mindcore.oss.settings.AiSettingsStore
 import com.mindcore.oss.settings.AiSettingsStore.BillingTier
 import com.mindcore.oss.settings.CustomCategoryPrefs
@@ -57,6 +58,7 @@ data class SettingsUiState(
     val themeMode: UiThemeMode = UiThemeMode.SYSTEM,
     val dynamicThemeAvailable: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
     val dynamicThemeEnabled: Boolean = false,
+    val oledBlackEnabled: Boolean = false,
     val autoGroupCollections: Boolean = true,
     val cloudAiEnabled: Boolean = false,
     val endpointName: String = "",
@@ -75,10 +77,14 @@ data class SettingsUiState(
     val selectedOcrModelId: String = LocalModelCatalog.DEFAULT_OCR_ID,
     val llmModels: List<LocalModelSpec> = LocalModelCatalog.llmModels,
     val selectedLlmModelId: String = LocalModelCatalog.DEFAULT_LLM_ID,
+    val asrModels: List<LocalModelSpec> = LocalModelCatalog.asrModels,
+    val selectedAsrModelId: String = LocalModelCatalog.DEFAULT_ASR_ID,
+    val selectedAsrLanguageCode: String = LocalModelCatalog.ASR_LANGUAGE_AUTO,
     val downloadedModelIds: Set<String> = emptySet(),
     val ramBadges: Map<String, RamCompatibility> = emptyMap(),
     val tierCompatibility: Map<LocalModelTier, TierCompatibility> = emptyMap(),
     val availableStorageBytes: Long = 0L,
+    val usedModelsBytes: Long = 0L,
     val deviceRamGb: Double = 0.0,
     val hfToken: String = "",
     val modelsStoragePath: String = "",
@@ -110,11 +116,32 @@ data class SettingsUiState(
     val selectedLlmModel: LocalModelSpec
         get() = llmModels.firstOrNull { it.id == selectedLlmModelId } ?: llmModels.first()
 
+    val selectedAsrModel: LocalModelSpec
+        get() = asrModels.firstOrNull { it.id == selectedAsrModelId } ?: asrModels.first()
+
     val isSelectedOcrDownloaded: Boolean
         get() = selectedOcrModel.isBuiltIn || selectedOcrModel.id in downloadedModelIds
 
     val isSelectedLlmDownloaded: Boolean
         get() = selectedLlmModel.id in downloadedModelIds
+
+    val isSelectedAsrDownloaded: Boolean
+        get() = selectedAsrModel.id in downloadedModelIds
+
+    val selectedAsrLanguageLabel: String
+        get() {
+            val spec = selectedAsrModel
+            if (spec.supportedLanguageCodes.size == 1) {
+                return spec.supportedLanguages.firstOrNull() ?: spec.supportedLanguageCodes.first()
+            }
+            if (selectedAsrLanguageCode.equals(LocalModelCatalog.ASR_LANGUAGE_AUTO, ignoreCase = true)) {
+                return "Auto-LID"
+            }
+            val idx = spec.supportedLanguageCodes.indexOfFirst {
+                it.equals(selectedAsrLanguageCode, ignoreCase = true)
+            }
+            return if (idx >= 0) spec.supportedLanguages.getOrElse(idx) { selectedAsrLanguageCode } else "Auto-LID"
+        }
 
     companion object {
         const val PREFS_CONFIG_NAME = "mindcore_ai_settings"
@@ -226,6 +253,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val savedTheme = UiThemeMode.fromThemeMode(ThemePreferences.getThemeMode(appContext))
         val dynamicEnabled = dynamicAvailable && ThemePreferences.isMaterialYouEnabled(appContext)
+        val oledBlackEnabled = ThemePreferences.isOledBlackEnabled(appContext)
         val autoGroup = configPrefs.getBoolean(SettingsUiState.KEY_AUTO_GROUP_COLLECTIONS, true)
         val holdSensitive = configPrefs.getBoolean(SettingsUiState.KEY_HOLD_SENSITIVE_MIRROR, true)
         val endpointName = aiSettingsStore.getEndpointName()
@@ -249,6 +277,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             themeMode = savedTheme,
             dynamicThemeAvailable = dynamicAvailable,
             dynamicThemeEnabled = dynamicEnabled,
+            oledBlackEnabled = oledBlackEnabled,
             autoGroupCollections = autoGroup,
             cloudAiEnabled = localPrefs.isCloudAiEnabled(),
             endpointName = endpointName,
@@ -260,6 +289,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             backendPreference = localPrefs.getBackendPreference(),
             selectedOcrModelId = localPrefs.getSelectedOcrModelId(),
             selectedLlmModelId = localPrefs.getSelectedLlmModelId(),
+            selectedAsrModelId = localPrefs.getSelectedAsrModelId(),
+            selectedAsrLanguageCode = localPrefs.getSelectedAsrLanguageCode(),
             holdSensitiveScreenshots = holdSensitive,
             alarmToneUri = alarmToneUri,
             alarmToneTitle = if (alarmToneUri.isNullOrBlank()) "System default" else "Custom tone",
@@ -286,6 +317,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             spec.id to LocalModelSupport.ramCompatibilityFor(appContext, spec)
         }
         val freeBytes = LocalModelSupport.availableStorageBytes(appContext)
+        val usedBytes = LocalModelSupport.usedModelsBytes(appContext)
         val ramGb = LocalModelSupport.totalDeviceRamGb(appContext)
         val storagePerm = LocalModelSupport.hasPublicStoragePermission(appContext)
         val storagePath = LocalModelSupport.effectiveModelsDisplayPath(appContext)
@@ -320,6 +352,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 ramBadges = ramMap,
                 tierCompatibility = tierMap,
                 availableStorageBytes = freeBytes,
+                usedModelsBytes = usedBytes,
                 deviceRamGb = ramGb,
                 hfToken = mergedHfToken,
                 modelsStoragePath = storagePath,
@@ -364,6 +397,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             spec.id to LocalModelSupport.ramCompatibilityFor(appContext, spec)
         }
         val freeBytes = LocalModelSupport.availableStorageBytes(appContext)
+        val usedBytes = LocalModelSupport.usedModelsBytes(appContext)
         val ramGb = LocalModelSupport.totalDeviceRamGb(appContext)
         val tierMap = LocalModelTier.entries.associateWith { tier ->
             LocalModelSupport.tierCompatibility(tier, ramGb)
@@ -373,6 +407,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 current.ramBadges == ramMap &&
                 current.tierCompatibility == tierMap &&
                 current.availableStorageBytes == freeBytes &&
+                current.usedModelsBytes == usedBytes &&
                 current.deviceRamGb == ramGb &&
                 current.modelsStoragePath == storagePath &&
                 current.hasStoragePermission == storagePerm
@@ -384,6 +419,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     ramBadges = ramMap,
                     tierCompatibility = tierMap,
                     availableStorageBytes = freeBytes,
+                    usedModelsBytes = usedBytes,
                     deviceRamGb = ramGb,
                     modelsStoragePath = storagePath,
                     hasStoragePermission = storagePerm
@@ -516,6 +552,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         if (!_uiState.value.dynamicThemeAvailable) return
         ThemePreferences.setMaterialYouEnabled(appContext, enabled)
         _uiState.update { it.copy(dynamicThemeEnabled = enabled) }
+    }
+
+    fun setOledBlackEnabled(enabled: Boolean) {
+        ThemePreferences.setOledBlackEnabled(appContext, enabled)
+        _uiState.update { it.copy(oledBlackEnabled = enabled) }
     }
 
     fun setAutoGroupCollections(enabled: Boolean) {
@@ -670,6 +711,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun selectAsrModelAndLanguage(spec: LocalModelSpec, languageCode: String) {
+        val cleanLang = languageCode.trim().ifEmpty {
+            if (spec.supportedLanguageCodes.size == 1) spec.supportedLanguageCodes.first()
+            else LocalModelCatalog.ASR_LANGUAGE_AUTO
+        }
+        _uiState.update {
+            it.copy(
+                selectedAsrModelId = spec.id,
+                selectedAsrLanguageCode = cleanLang,
+                localStatusNotice = null
+            )
+        }
+        persistScope.launch(NonCancellable) {
+            localPrefs.setSelectedAsrModelId(spec.id)
+            localPrefs.setSelectedAsrLanguageCode(cleanLang)
+        }
+    }
+
     fun updateHfToken(token: String) {
         hasUserEditedHfToken = true
         _uiState.update { it.copy(hfToken = token) }
@@ -776,16 +835,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         AppIconManager.applyIcon(appContext, variant)
     }
 
-    fun downloadSelectedLlm() {
-        val spec = _uiState.value.selectedLlmModel
+    fun downloadLlmModel(spec: LocalModelSpec) {
         downloader.download(spec)
     }
 
-    fun downloadSelectedOcr() {
-        val spec = _uiState.value.selectedOcrModel
+    fun downloadOcrModel(spec: LocalModelSpec) {
         if (!spec.isBuiltIn) {
             downloader.download(spec)
         }
+    }
+
+    fun downloadAsrModel(spec: LocalModelSpec) {
+        downloader.download(spec)
     }
 
     fun cancelDownload(modelId: String) {
@@ -795,6 +856,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun deleteLocalModel(spec: LocalModelSpec) {
         if (spec.isBuiltIn) return
         viewModelScope.launch(Dispatchers.IO) {
+            if (spec.role == com.mindcore.oss.ai.local.LocalModelRole.ASR_ENGINE) {
+                TinyAsrEngine.getInstance(appContext).unload()
+            }
             val deleted = LocalModelSupport.clearModelAndCache(appContext, spec)
             downloader.resetIdle()
             refreshLocalInventoryInternal()
@@ -826,6 +890,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             val savedTheme = UiThemeMode.fromThemeMode(ThemePreferences.getThemeMode(appContext))
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val dynamicEnabled = dynamicAvailable && ThemePreferences.isMaterialYouEnabled(appContext)
+            val oledBlackEnabled = ThemePreferences.isOledBlackEnabled(appContext)
             val autoGroup = configPrefs.getBoolean(SettingsUiState.KEY_AUTO_GROUP_COLLECTIONS, true)
             val holdSensitive = aiSettingsStore.isHoldSensitiveScreenshots()
             configPrefs.edit()
@@ -834,6 +899,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             val backend = localPrefs.getBackendPreference()
             val ocrId = localPrefs.getSelectedOcrModelId()
             val llmId = localPrefs.getSelectedLlmModelId()
+            val asrId = localPrefs.getSelectedAsrModelId()
+            val asrLang = localPrefs.getSelectedAsrLanguageCode()
             val cloudEnabled = localPrefs.isCloudAiEnabled()
             val localEnabled = localPrefs.isLocalAiEnabled()
             val persistedEndpoint = aiSettingsStore.getEndpointName()
@@ -861,12 +928,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 if (current.themeMode == savedTheme &&
                     current.dynamicThemeAvailable == dynamicAvailable &&
                     current.dynamicThemeEnabled == dynamicEnabled &&
+                    current.oledBlackEnabled == oledBlackEnabled &&
                     current.autoGroupCollections == autoGroup &&
                     current.cloudAiEnabled == cloudEnabled &&
                     current.localAiEnabled == localEnabled &&
                     current.backendPreference == backend &&
                     current.selectedOcrModelId == ocrId &&
                     current.selectedLlmModelId == llmId &&
+                    current.selectedAsrModelId == asrId &&
+                    current.selectedAsrLanguageCode == asrLang &&
                     current.holdSensitiveScreenshots == holdSensitive &&
                     current.endpointName == nextEndpoint &&
                     current.baseUrl == nextBaseUrl &&
@@ -888,12 +958,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         themeMode = savedTheme,
                         dynamicThemeAvailable = dynamicAvailable,
                         dynamicThemeEnabled = dynamicEnabled,
+                        oledBlackEnabled = oledBlackEnabled,
                         autoGroupCollections = autoGroup,
                         cloudAiEnabled = cloudEnabled,
                         localAiEnabled = localEnabled,
                         backendPreference = backend,
                         selectedOcrModelId = ocrId,
                         selectedLlmModelId = llmId,
+                        selectedAsrModelId = asrId,
+                        selectedAsrLanguageCode = asrLang,
                         holdSensitiveScreenshots = holdSensitive,
                         endpointName = nextEndpoint,
                         baseUrl = nextBaseUrl,

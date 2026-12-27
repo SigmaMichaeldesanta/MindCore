@@ -1,12 +1,10 @@
 package com.mindcore.oss.ui.compose.screens.reminders
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
-import com.mindcore.oss.data.CapturedMemoryStore
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.settings.CustomCategoryPrefs
 import com.mindcore.oss.ui.compose.screens.home.HomeViewModel
@@ -92,7 +90,7 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         val appContext = getApplication<Application>()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                setAlarmDisabledPref(appContext, idLong, !enabled)
+                repo.setAlarmMuted(idLong, !enabled)
                 if (enabled) {
                     ReminderAlarmScheduler.scheduleIfUpcoming(
                         context = appContext,
@@ -119,11 +117,39 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun addCustomCategory(rawName: String): Pair<Boolean, String?> {
+    /**
+     * Deletes only the reminder attached to this memory while keeping the memory card
+     * and its saved capture file intact.
+     */
+    fun deleteReminder(item: ReminderUiItem) {
+        val idLong = item.memoryId.toLongOrNull() ?: return
+        val appContext = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                ReminderAlarmScheduler.deleteReminderOnly(appContext, idLong)
+            }
+            _uiState.update { state ->
+                state.copy(
+                    reminders = state.reminders.filterNot { it.memoryId == item.memoryId }
+                )
+            }
+        }
+    }
+
+    fun addCustomCategory(
+        rawName: String,
+        iconKey: String? = null,
+        emoji: String? = null
+    ): Pair<Boolean, String?> {
         val trimmed = rawName.trim()
         if (trimmed.isEmpty()) return false to "Please enter a category name"
         val appContext = getApplication<Application>()
-        val added = CustomCategoryPrefs.addCustomCategory(appContext, trimmed)
+        val added = CustomCategoryPrefs.addCustomCategoryItem(
+            context = appContext,
+            name = trimmed,
+            iconKey = iconKey,
+            emoji = emoji
+        )
         if (!added) return false to "Category already exists"
         val refreshed = CustomCategoryPrefs.allSelectableCategories(appContext)
         _uiState.update { it.copy(selectableCategories = refreshed) }
@@ -190,9 +216,9 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                 val weekEndMs = endOfDayMillis(now, addDays = 7)
 
                 val dbEntities = repo.getAllScreenshots().filter { File(it.filePath).exists() }
-                val dbPaths = dbEntities.map { it.filePath }.toSet()
 
                 val dbReminders = dbEntities.mapNotNull { entity ->
+                    if (entity.isReminderDismissed) return@mapNotNull null
                     val mem = entity.toMemoryItem()
                     if (mem.schedules.isEmpty()) return@mapNotNull null
                     val rawIso = entity.detectedDatetime
@@ -204,7 +230,7 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                         fallback = schedule?.timeLabel ?: mem.timestamp
                     )
                     val body = schedule?.location?.takeIf { it.isNotBlank() } ?: mem.summary
-                    val alarmEnabled = !isAlarmDisabledPref(appContext, entity.id)
+                    val alarmEnabled = !entity.isAlarmMuted
                     val (sectionKey, sectionTitle, priority) = classifyReminder(
                         millis = millis,
                         isPast = isPast,
@@ -230,30 +256,7 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
-                val legacyReminders = CapturedMemoryStore.loadCaptures(appContext)
-                    .filter { it.imagePaths.firstOrNull() !in dbPaths && it.schedules.isNotEmpty() }
-                    .map { mem ->
-                        val schedule = mem.schedules.firstOrNull()
-                        val catWire = mem.categoryTag.ifBlank { "other" }
-                        ReminderUiItem(
-                            memoryId = mem.id,
-                            title = mem.title,
-                            body = schedule?.location?.takeIf { it.isNotBlank() } ?: mem.summary,
-                            dateTimeChipLabel = schedule?.timeLabel ?: mem.timestamp,
-                            imagePath = mem.imagePaths.firstOrNull(),
-                            isPast = false,
-                            sortMillis = Long.MAX_VALUE,
-                            rawIsoDatetime = null,
-                            alarmEnabled = false,
-                            sectionKey = "later",
-                            sectionTitle = "Upcoming",
-                            priority = ReminderPriority.LOW,
-                            categoryWire = catWire,
-                            categoryLabel = CustomCategoryPrefs.displayLabel(catWire)
-                        )
-                    }
-
-                (dbReminders + legacyReminders).sortedWith(
+                dbReminders.sortedWith(
                     compareBy<ReminderUiItem> { it.isPast }
                         .thenBy { if (it.isPast) -it.sortMillis else it.sortMillis }
                 )
@@ -296,21 +299,5 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
             set(Calendar.SECOND, 59)
             set(Calendar.MILLISECOND, 999)
         }.timeInMillis
-    }
-
-    private fun isAlarmDisabledPref(context: Context, id: Long): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-        return prefs.getBoolean("muted_$id", false)
-    }
-
-    private fun setAlarmDisabledPref(context: Context, id: Long, disabled: Boolean) {
-        context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("muted_$id", disabled)
-            .apply()
-    }
-
-    companion object {
-        private const val PREFS_ALARMS = "mindcore_alarm_prefs"
     }
 }

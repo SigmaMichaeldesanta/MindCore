@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -77,6 +76,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -106,14 +107,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mindcore.oss.settings.CustomCategoryItem
 import com.mindcore.oss.settings.CustomCategoryPrefs
+import com.mindcore.oss.ui.compose.components.AddEditCategoryDialog
+import com.mindcore.oss.ui.compose.components.CategoryBadge
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.components.MindCoreMultiSelectDock
 import com.mindcore.oss.ui.compose.components.MindCorePillActionButton
 import com.mindcore.oss.ui.compose.components.MindCoreSearchBar
-import com.mindcore.oss.ui.compose.components.MindCoreStatusBanner
+import com.mindcore.oss.ui.compose.components.MindCoreSnackbarHost
 import com.mindcore.oss.ui.compose.components.MindCoreTopAppBar
+import com.mindcore.oss.ui.compose.components.categoryIconForKey
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.theme.MindCoreMotionTokens
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
@@ -129,97 +133,6 @@ private const val CATEGORY_MULTI_SELECT_HOLD_GUARD_MS = CATEGORY_MULTI_SELECT_HO
 /**
  * Maps a persisted `CustomCategoryPrefs.AVAILABLE_ICON_KEYS` entry to a crisp Material vector icon.
  */
-fun categoryIconForKey(iconKey: String?): ImageVector {
-    return when (iconKey?.lowercase()) {
-        // General
-        "label" -> MindCoreIcons.Label
-        "star" -> Icons.Rounded.Star
-        "bookmark" -> Icons.Rounded.Bookmark
-        "home" -> MindCoreIcons.Home
-        "alarm" -> MindCoreIcons.Alarm
-        "check" -> MindCoreIcons.TaskAlt
-        "folder" -> Icons.Rounded.Folder
-
-        // Health & Fitness
-        "health" -> Icons.Rounded.HealthAndSafety
-        "heart" -> Icons.Rounded.Favorite
-        "fitness" -> Icons.Rounded.FitnessCenter
-        "medication" -> Icons.Rounded.Medication
-        "spa" -> Icons.Rounded.Spa
-        "sleep" -> Icons.Rounded.Bedtime
-
-        // Food & Drink
-        "food" -> Icons.Rounded.Fastfood
-        "coffee" -> Icons.Rounded.LocalCafe
-        "grocery" -> Icons.Rounded.LocalGroceryStore
-        "dining" -> Icons.Rounded.Restaurant
-        "cooking" -> Icons.Rounded.Kitchen
-
-        // Shopping & Money
-        "shopping" -> Icons.Rounded.ShoppingBag
-        "cart" -> Icons.Rounded.ShoppingCart
-        "shopping_list" -> Icons.Rounded.Checklist
-        "finance" -> Icons.Rounded.AccountBalanceWallet
-        "receipt" -> Icons.Rounded.ReceiptLong
-        "card" -> Icons.Rounded.CreditCard
-        "savings" -> Icons.Rounded.Savings
-
-        // Work & Study
-        "work" -> Icons.Rounded.Work
-        "school" -> Icons.Rounded.School
-        "book" -> Icons.Rounded.AutoStories
-        "science" -> Icons.Rounded.Science
-        "notes" -> Icons.Rounded.Description
-        "document" -> Icons.Rounded.Description
-        "tech" -> MindCoreIcons.Memory
-
-        // Travel & Places
-        "flight" -> MindCoreIcons.Flight
-        "train" -> MindCoreIcons.Train
-        "car" -> Icons.Rounded.DirectionsCar
-        "hotel" -> Icons.Rounded.Hotel
-        "place" -> Icons.Rounded.LocationOn
-        "travel" -> Icons.Rounded.Luggage
-
-        // Media & Life
-        "event" -> MindCoreIcons.CalendarToday
-        "concert" -> MindCoreIcons.ConfirmationNumber
-        "music" -> Icons.Rounded.MusicNote
-        "movie" -> Icons.Rounded.Movie
-        "camera" -> Icons.Rounded.CameraAlt
-        "game" -> Icons.Rounded.SportsEsports
-        "pets" -> Icons.Rounded.Pets
-        "chat" -> MindCoreIcons.ChatBubble
-        "mic" -> MindCoreIcons.Mic
-
-        else -> MindCoreIcons.Label
-    }
-}
-
-private fun builtInIconKeyForSlug(slug: String): String {
-    return when (slug.lowercase()) {
-        "event_ticket", "ticket" -> "flight"
-        "reminder" -> "alarm"
-        "event" -> "event"
-        "concert" -> "concert"
-        "shopping" -> "shopping"
-        "shopping_list" -> "shopping_list"
-        "receipt_finance", "finance" -> "finance"
-        "bills" -> "receipt"
-        "health" -> "health"
-        "fitness" -> "fitness"
-        "food" -> "food"
-        "work" -> "work"
-        "study" -> "school"
-        "travel" -> "travel"
-        "article_note", "notes" -> "notes"
-        "chat_message", "chats" -> "chat"
-        "code_tech", "tech" -> "tech"
-        "document_id", "documents" -> "document"
-        else -> "label"
-    }
-}
-
 @Composable
 fun ManageCategoriesScreen(
     onBack: () -> Unit,
@@ -229,6 +142,7 @@ fun ManageCategoriesScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var customItems by remember { mutableStateOf<List<CustomCategoryItem>>(emptyList()) }
     var builtInItems by remember { mutableStateOf<List<CustomCategoryItem>>(emptyList()) }
@@ -566,13 +480,15 @@ fun ManageCategoriesScreen(
         )
 
         LaunchedEffect(statusBanner) {
-            if (statusBanner != null) {
-                delay(2400L)
-                statusBanner = null
-            }
+            val msg = statusBanner ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+            statusBanner = null
         }
-        MindCoreStatusBanner(
-            message = statusBanner,
+        MindCoreSnackbarHost(
+            hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
@@ -854,280 +770,4 @@ private fun CustomCategoryRow(
             }
         }
     }
-}
-
-@Composable
-private fun BuiltInCategoryRow(
-    slug: String,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MindCoreShapeTokens.Box,
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CategoryBadge(
-                iconKey = builtInIconKeyForSlug(slug),
-                emoji = null,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Built-in",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun CategoryBadge(
-    iconKey: String?,
-    emoji: String?,
-    containerColor: Color,
-    contentColor: Color,
-    sizeDp: Int = 40
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = Modifier.size(sizeDp.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            val trimmedEmoji = emoji?.trim().orEmpty()
-            if (trimmedEmoji.isNotEmpty()) {
-                Text(
-                    text = trimmedEmoji,
-                    fontSize = (sizeDp * 0.48f).sp
-                )
-            } else {
-                MindCoreIcon(
-                    imageVector = categoryIconForKey(iconKey),
-                    contentDescription = null,
-                    modifier = Modifier.size((sizeDp * 0.52f).dp)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddEditCategoryDialog(
-    existingItem: CustomCategoryItem?,
-    onDismiss: () -> Unit,
-    onSave: (name: String, iconKey: String?, emoji: String?) -> Unit
-) {
-    var name by remember(existingItem) { mutableStateOf(existingItem?.name.orEmpty()) }
-    var useEmoji by remember(existingItem) {
-        mutableStateOf(!existingItem?.emoji.isNullOrBlank())
-    }
-    var selectedIconKey by remember(existingItem) {
-        mutableStateOf(existingItem?.iconKey ?: CustomCategoryPrefs.AVAILABLE_ICON_KEYS.first())
-    }
-    var emojiText by remember(existingItem) { mutableStateOf(existingItem?.emoji.orEmpty()) }
-    var nameError by remember { mutableStateOf<String?>(null) }
-
-    val iconKeys = remember { CustomCategoryPrefs.AVAILABLE_ICON_KEYS }
-    val previewEmoji = if (useEmoji) emojiText.trim().takeIf { it.isNotEmpty() } else null
-    val previewIconKey = if (useEmoji && previewEmoji != null) null else selectedIconKey
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = MindCoreShapeTokens.Dialog,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CategoryBadge(
-                    iconKey = previewIconKey,
-                    emoji = previewEmoji,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    sizeDp = 44
-                )
-                Text(
-                    text = if (existingItem == null) "Add New Category" else "Edit Category",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        nameError = null
-                    },
-                    label = { Text("Category name") },
-                    placeholder = { Text("e.g. Homework") },
-                    singleLine = true,
-                    isError = nameError != null,
-                    supportingText = nameError?.let { msg -> { Text(msg) } },
-                    shape = MindCoreShapeTokens.Field,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Segmented toggle: Icons vs Emoji
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val iconSelected = !useEmoji
-                        Surface(
-                            shape = CircleShape,
-                            color = if (iconSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            contentColor = if (iconSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .clickable { useEmoji = false }
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Icons",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = if (useEmoji) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            contentColor = if (useEmoji) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .clickable { useEmoji = true }
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Emoji",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (useEmoji) {
-                    OutlinedTextField(
-                        value = emojiText,
-                        onValueChange = { input ->
-                            // Keep it concise so the badge holds a single emoji nicely
-                            emojiText = input.take(8)
-                        },
-                        label = { Text("Enter or paste emoji") },
-                        placeholder = { Text("e.g. \uD83D\uDCDA  \uD83D\uDED2  ✈️") },
-                        singleLine = true,
-                        shape = MindCoreShapeTokens.Field,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        iconKeys.forEach { key ->
-                            val isSelected = selectedIconKey == key
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                                contentColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { selectedIconKey = key }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    MindCoreIcon(
-                                        imageVector = categoryIconForKey(key),
-                                        contentDescription = key,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmedName = name.trim()
-                    if (trimmedName.isEmpty()) {
-                        nameError = "Please enter a category name"
-                    } else {
-                        val finalEmoji = if (useEmoji) emojiText.trim().takeIf { it.isNotEmpty() } else null
-                        val finalIconKey = if (finalEmoji == null) selectedIconKey else null
-                        onSave(trimmedName, finalIconKey, finalEmoji)
-                    }
-                },
-                enabled = name.isNotBlank()
-            ) {
-                Text(if (existingItem == null) "Add" else "Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
 }

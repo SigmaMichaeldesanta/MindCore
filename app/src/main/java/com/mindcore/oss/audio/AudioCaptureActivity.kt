@@ -1,12 +1,13 @@
 package com.mindcore.oss.audio
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -42,6 +43,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -82,6 +85,7 @@ import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.components.MindCoreInfoBanner
 import com.mindcore.oss.ui.compose.components.MindCorePillActionButton
+import com.mindcore.oss.ui.compose.components.MindCoreSnackbarHost
 import com.mindcore.oss.ui.compose.components.MindCoreTopAppBar
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.navigation.UiThemeMode
@@ -120,6 +124,7 @@ class AudioCaptureActivity : ComponentActivity() {
     private var phase by mutableStateOf(RecorderPhase.Ready)
     private var elapsedMs by mutableLongStateOf(0L)
     private var hasRecordedAudio by mutableStateOf(false)
+    private var snackbarMessage by mutableStateOf<String?>(null)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -164,6 +169,8 @@ class AudioCaptureActivity : ComponentActivity() {
                     elapsedMs = elapsedMs,
                     hasRecordedAudio = hasRecordedAudio,
                     waveformBuffer = waveformBuffer,
+                    snackbarMessage = snackbarMessage,
+                    onConsumeSnackbar = { snackbarMessage = null },
                     onClose = ::cancelAndClose,
                     onDiscard = ::cancelAndClose,
                     onPrimaryAction = ::onPrimaryButtonClicked,
@@ -234,10 +241,14 @@ class AudioCaptureActivity : ComponentActivity() {
 
         if (!wavRecorder.start()) {
             segmentFile.delete()
-            Toast.makeText(this, R.string.voice_capture_failed, Toast.LENGTH_SHORT).show()
             if (recordedSegments.isEmpty()) {
+                setResult(
+                    Activity.RESULT_CANCELED,
+                    Intent().putExtra(EXTRA_STATUS_MESSAGE, getString(R.string.voice_capture_failed))
+                )
                 finish()
             } else {
+                snackbarMessage = getString(R.string.voice_capture_failed)
                 phase = RecorderPhase.Paused
             }
             return
@@ -289,7 +300,7 @@ class AudioCaptureActivity : ComponentActivity() {
         }
         val segmentsToSave = recordedSegments.toList()
         if (segmentsToSave.isEmpty()) {
-            Toast.makeText(this, R.string.voice_capture_too_short, Toast.LENGTH_SHORT).show()
+            snackbarMessage = getString(R.string.voice_capture_too_short)
             return
         }
 
@@ -306,11 +317,10 @@ class AudioCaptureActivity : ComponentActivity() {
             recordedSegments.clear()
 
             if (savedFile == null) {
-                Toast.makeText(
-                    this@AudioCaptureActivity,
-                    R.string.voice_capture_too_short,
-                    Toast.LENGTH_SHORT
-                ).show()
+                setResult(
+                    Activity.RESULT_CANCELED,
+                    Intent().putExtra(EXTRA_STATUS_MESSAGE, getString(R.string.voice_capture_too_short))
+                )
                 finish()
                 return@launch
             }
@@ -331,11 +341,10 @@ class AudioCaptureActivity : ComponentActivity() {
                 }
             }
 
-            Toast.makeText(
-                this@AudioCaptureActivity,
-                R.string.voice_capture_saved_toast,
-                Toast.LENGTH_SHORT
-            ).show()
+            setResult(
+                Activity.RESULT_OK,
+                Intent().putExtra(EXTRA_STATUS_MESSAGE, getString(R.string.voice_capture_saved_toast))
+            )
             finish()
         }
     }
@@ -467,6 +476,7 @@ class AudioCaptureActivity : ComponentActivity() {
     )
 
     companion object {
+        const val EXTRA_STATUS_MESSAGE = "extra_status_message"
         private const val AUDIO_DIR_NAME = "audio"
         private const val WAVEFORM_BAR_COUNT = 36
         private const val SAMPLE_INTERVAL_MS = 55L
@@ -526,6 +536,8 @@ private fun VoiceMemoRecorderScreen(
     elapsedMs: Long,
     hasRecordedAudio: Boolean,
     waveformBuffer: WaveformRingBuffer,
+    snackbarMessage: String?,
+    onConsumeSnackbar: () -> Unit,
     onClose: () -> Unit,
     onDiscard: () -> Unit,
     onPrimaryAction: () -> Unit,
@@ -533,18 +545,26 @@ private fun VoiceMemoRecorderScreen(
     onRequestPermission: () -> Unit
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(snackbarMessage) {
+        val msg = snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        onConsumeSnackbar()
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             MindCoreTopAppBar(
                 title = stringResource(R.string.voice_capture_title),
                 navigationIcon = {
@@ -655,6 +675,15 @@ private fun VoiceMemoRecorderScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 20.dp)
+            )
+            }
+
+            MindCoreSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 108.dp)
             )
         }
     }

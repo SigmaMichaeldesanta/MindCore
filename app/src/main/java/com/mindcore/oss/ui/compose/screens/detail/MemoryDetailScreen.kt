@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.media.MediaPlayer
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,8 +42,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -50,12 +51,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -65,12 +65,12 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +86,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,6 +97,8 @@ import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.ocr.TicketReminderExtractor
 import com.mindcore.oss.settings.CustomCategoryPrefs
+import com.mindcore.oss.ui.compose.components.DeleteMemoryConfirmDialog
+import com.mindcore.oss.ui.compose.components.DeleteReminderConfirmDialog
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.HideOnScrollState
 import com.mindcore.oss.ui.compose.components.MemoryImageOrPlaceholder
@@ -103,12 +107,16 @@ import com.mindcore.oss.ui.compose.components.MindCoreDetailSectionCard
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.components.MindCoreSearchBar
+import com.mindcore.oss.ui.compose.components.MindCoreSnackbarHost
 import com.mindcore.oss.ui.compose.components.MindCoreTopAppBar
 import com.mindcore.oss.ui.compose.components.RotatingGradientBorder
+import com.mindcore.oss.ui.compose.components.VoiceMemoPlayerChip
+import com.mindcore.oss.ui.compose.components.categoryIconForKey
 import com.mindcore.oss.ui.compose.components.expressivePressScale
+import com.mindcore.oss.ui.compose.components.formatVoiceMemoDuration
 import com.mindcore.oss.ui.compose.components.rememberHideOnScrollState
+import com.mindcore.oss.ui.compose.components.rememberVoiceMemoPlayer
 import com.mindcore.oss.ui.compose.navigation.SharedTransitionKeys
-import com.mindcore.oss.ui.compose.screens.settings.categoryIconForKey
 import com.mindcore.oss.ui.compose.theme.MindCoreMotionTokens
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
 import kotlinx.coroutines.delay
@@ -128,7 +136,8 @@ import java.util.TimeZone
 @OptIn(
     ExperimentalLayoutApi::class,
     ExperimentalSharedTransitionApi::class,
-    ExperimentalMaterial3Api::class
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class
 )
 @Composable
 fun MemoryDetailScreen(
@@ -152,6 +161,8 @@ fun MemoryDetailScreen(
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showTimePickerDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteReminderConfirmDialog by remember { mutableStateOf(false) }
     var pendingDateMillis by remember { mutableStateOf<Long?>(null) }
     var isGradientBorderActive by remember { mutableStateOf(false) }
 
@@ -185,14 +196,18 @@ fun MemoryDetailScreen(
         showCollectionDialog,
         showCategoryDialog,
         showDatePickerDialog,
-        showTimePickerDialog
+        showTimePickerDialog,
+        showDeleteConfirmDialog,
+        showDeleteReminderConfirmDialog
     ) {
         hideOnScrollState.setPinnedVisible(
             isTopOfList ||
                 showCollectionDialog ||
                 showCategoryDialog ||
                 showDatePickerDialog ||
-                showTimePickerDialog
+                showTimePickerDialog ||
+                showDeleteConfirmDialog ||
+                showDeleteReminderConfirmDialog
         )
     }
 
@@ -211,23 +226,14 @@ fun MemoryDetailScreen(
     val topBarTotalHeight = 64.dp + statusBarTop
     val cardShape = MindCoreShapeTokens.Box
 
-    val cardContainerModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(
-                    key = SharedTransitionKeys.memoryCardKey(memoryId)
-                ),
-                animatedVisibilityScope = animatedVisibilityScope
-            )
-        }
-    } else {
-        Modifier
-    }
-
+    // The detail page itself animates in/out as a full-screen overlay route (see
+    // MindCoreApp.kt). Do not share its whole root bounds with the feed card: that made
+    // the entire detail page shrink/expand across the bottom navigation bar and produced
+    // a translucent double-exposure during open/close. Only the hero image is shared
+    // with FullscreenImageViewer.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(cardContainerModifier)
             .background(MaterialTheme.colorScheme.surface)
             .nestedScroll(hideOnScrollState.nestedScrollConnection)
     ) {
@@ -322,8 +328,8 @@ fun MemoryDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = cardShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         Column(
                             modifier = Modifier
@@ -338,7 +344,7 @@ fun MemoryDetailScreen(
                                     lineHeight = 34.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             FlowRow(
@@ -355,8 +361,8 @@ fun MemoryDetailScreen(
                                 } else {
                                     categoryIconForKey(uiState.categoryIconKey)
                                 }
-                                val chipBg = MaterialTheme.colorScheme.tertiaryContainer
-                                val chipFg = MaterialTheme.colorScheme.onTertiaryContainer
+                                val chipBg = MaterialTheme.colorScheme.secondaryContainer
+                                val chipFg = MaterialTheme.colorScheme.onSecondaryContainer
 
                                 MindCoreChip(
                                     label = uiState.analyzedDateLabel,
@@ -417,45 +423,45 @@ fun MemoryDetailScreen(
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
-                        }
-                    }
 
-                    // ── Local Map-Reduce Summarization Progress Banner ────────
-                    when (val sumState = uiState.summarizationState) {
-                        is SummarizationState.ExtractingOcr -> {
-                            LocalSummarizationBanner(
-                                message = "Extracting OCR text…",
-                                isActive = true,
-                                onCancelClick = viewModel::cancelLocalSummarization
-                            )
-                        }
+                            // ── Local Map-Reduce Summarization Progress Banner ────────
+                            when (val sumState = uiState.summarizationState) {
+                                is SummarizationState.ExtractingOcr -> {
+                                    LocalSummarizationBanner(
+                                        message = "Extracting OCR text…",
+                                        isActive = true,
+                                        onCancelClick = viewModel::cancelLocalSummarization
+                                    )
+                                }
 
-                        is SummarizationState.SummarizingChunk -> {
-                            LocalSummarizationBanner(
-                                message = "Summarizing chunk ${sumState.current}/${sumState.total}…",
-                                isActive = true,
-                                onCancelClick = viewModel::cancelLocalSummarization
-                            )
-                        }
+                                is SummarizationState.SummarizingChunk -> {
+                                    LocalSummarizationBanner(
+                                        message = "Summarizing chunk ${sumState.current}/${sumState.total}…",
+                                        isActive = true,
+                                        onCancelClick = viewModel::cancelLocalSummarization
+                                    )
+                                }
 
-                        is SummarizationState.MergingChunks -> {
-                            LocalSummarizationBanner(
-                                message = "Merging summary…",
-                                isActive = true,
-                                onCancelClick = viewModel::cancelLocalSummarization
-                            )
-                        }
+                                is SummarizationState.MergingChunks -> {
+                                    LocalSummarizationBanner(
+                                        message = "Merging summary…",
+                                        isActive = true,
+                                        onCancelClick = viewModel::cancelLocalSummarization
+                                    )
+                                }
 
-                        is SummarizationState.Error -> {
-                            LocalSummarizationBanner(
-                                message = sumState.message,
-                                isActive = false,
-                                isError = true,
-                                onDismissClick = viewModel::dismissSummarizationStatus
-                            )
-                        }
+                                is SummarizationState.Error -> {
+                                    LocalSummarizationBanner(
+                                        message = sumState.message,
+                                        isActive = false,
+                                        isError = true,
+                                        onDismissClick = viewModel::dismissSummarizationStatus
+                                    )
+                                }
 
-                        else -> Unit
+                                else -> Unit
+                            }
+                        }
                     }
 
                     // ── Summary Box with Stationary Edge-Hugging RGBY Outer Glow ─
@@ -469,8 +475,8 @@ fun MemoryDetailScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = cardShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             Column(
                                 modifier = Modifier
@@ -485,7 +491,7 @@ fun MemoryDetailScreen(
                                         lineHeight = 34.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = memory.summary,
@@ -493,7 +499,7 @@ fun MemoryDetailScreen(
                                         fontSize = 16.sp,
                                         lineHeight = 24.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -513,7 +519,7 @@ fun MemoryDetailScreen(
                         onSetReminderClick = { showDatePickerDialog = true },
                         onCategoryClick = { showCategoryDialog = true },
                         onToggleMuteClick = viewModel::toggleAlarmMute,
-                        onCancelReminderClick = viewModel::cancelReminder
+                        onDeleteReminderClick = { showDeleteReminderConfirmDialog = true }
                     )
 
                     // ── To-Do List Box (when present) ─────────────────────────
@@ -521,8 +527,8 @@ fun MemoryDetailScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = cardShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             Column(
                                 modifier = Modifier
@@ -541,12 +547,12 @@ fun MemoryDetailScreen(
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.SemiBold
                                         ),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "$doneCount / ${uiState.todos.size} done",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                                     )
                                 }
                                 uiState.todos.forEach { todo ->
@@ -572,9 +578,9 @@ fun MemoryDetailScreen(
                                                 }
                                             ),
                                             color = if (todo.isDone) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.55f)
+                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                                             } else {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                                MaterialTheme.colorScheme.onSurface
                                             },
                                             modifier = Modifier.padding(start = 4.dp)
                                         )
@@ -588,8 +594,8 @@ fun MemoryDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = cardShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         Column(
                             modifier = Modifier
@@ -609,7 +615,7 @@ fun MemoryDetailScreen(
                                         lineHeight = 34.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
 
@@ -648,7 +654,7 @@ fun MemoryDetailScreen(
                                 Text(
                                     text = "Not in any collection yet",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else {
                                 FlowRow(
@@ -698,8 +704,8 @@ fun MemoryDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = cardShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         Column(
                             modifier = Modifier
@@ -719,7 +725,7 @@ fun MemoryDetailScreen(
                                         lineHeight = 34.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
 
@@ -766,7 +772,7 @@ fun MemoryDetailScreen(
                                     fontSize = 16.sp,
                                     lineHeight = 24.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = MaterialTheme.colorScheme.onSurface
                             )
 
                             if (memory.tags.isNotEmpty()) {
@@ -816,12 +822,21 @@ fun MemoryDetailScreen(
                         )
                     }
                 }
+                if (uiState.entity != null) {
+                    IconButton(onClick = { showDeleteConfirmDialog = true }) {
+                        MindCoreIcon(
+                            imageVector = MindCoreIcons.Delete,
+                            contentDescription = "Delete memory",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // ── Dynamically colored Snackbar 16.dp above bottom edge ──────────────
-        SnackbarHost(
+        // ── Unified Material 3 Snackbar 16.dp above bottom edge ───────────────
+        MindCoreSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -829,15 +844,29 @@ fun MemoryDetailScreen(
                 .imePadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
-        ) { snackbarData ->
-            Snackbar(
-                snackbarData = snackbarData,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                actionColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = MindCoreShapeTokens.Box
-            )
-        }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        DeleteMemoryConfirmDialog(
+            count = 1,
+            onDismiss = { showDeleteConfirmDialog = false },
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                viewModel.deleteCurrentMemory(onDeleted = onBackClick)
+            }
+        )
+    }
+
+    if (showDeleteReminderConfirmDialog) {
+        DeleteReminderConfirmDialog(
+            title = uiState.memory?.title ?: "this memory",
+            onDismiss = { showDeleteReminderConfirmDialog = false },
+            onConfirm = {
+                showDeleteReminderConfirmDialog = false
+                viewModel.deleteReminder()
+            }
+        )
     }
 
     if (showDatePickerDialog) {
@@ -849,26 +878,62 @@ fun MemoryDetailScreen(
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = localMillisToUtcDateMillis(initialMillis)
         )
-        DatePickerDialog(
+        // Match the "Set Reminder Time" AlertDialog pane width (320.dp) instead of
+        // expanding edge-to-edge like the default full-width Material DatePickerDialog.
+        Dialog(
             onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDateMillis = datePickerState.selectedDateMillis ?: localMillisToUtcDateMillis(initialMillis)
-                        showDatePickerDialog = false
-                        showTimePickerDialog = true
-                    }
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = 568.dp),
+                    shape = MindCoreShapeTokens.Dialog,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Text("Next")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
+                    Column(verticalArrangement = Arrangement.SpaceBetween) {
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            // 40.dp day cells (M3 DateContainerWidth) let the 7-column
+                            // calendar fit inside the 320.dp dialog pane.
+                            CompositionLocalProvider(
+                                LocalMinimumInteractiveComponentSize provides 40.dp
+                            ) {
+                                DatePicker(
+                                    state = datePickerState,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .padding(end = 12.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { showDatePickerDialog = false }) {
+                                Text("Cancel")
+                            }
+                            Button(
+                                onClick = {
+                                    pendingDateMillis = datePickerState.selectedDateMillis ?: localMillisToUtcDateMillis(initialMillis)
+                                    showDatePickerDialog = false
+                                    showTimePickerDialog = true
+                                }
+                            ) {
+                                Text("Next")
+                            }
+                        }
+                    }
                 }
             }
-        ) {
-            DatePicker(state = datePickerState)
         }
     }
 
@@ -1028,7 +1093,7 @@ private fun TicketAndTimingSection(
     onSetReminderClick: () -> Unit,
     onCategoryClick: () -> Unit,
     onToggleMuteClick: () -> Unit,
-    onCancelReminderClick: () -> Unit
+    onDeleteReminderClick: () -> Unit
 ) {
     val hasRichContent = ticketDetails != null || !scheduledAlarmDisplay.isNullOrBlank() || hasSchedules
     val categoryDisplayLabel = if (!categoryEmoji.isNullOrBlank()) {
@@ -1227,10 +1292,10 @@ private fun TicketAndTimingSection(
         )
 
         // Action row
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val editReminderInteraction = remember { MutableInteractionSource() }
             Button(
@@ -1238,7 +1303,7 @@ private fun TicketAndTimingSection(
                 enabled = canSetReminder,
                 shape = CircleShape,
                 interactionSource = editReminderInteraction,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .height(36.dp)
                     .expressivePressScale(editReminderInteraction, enabled = canSetReminder, pressedScale = 0.94f)
@@ -1246,9 +1311,9 @@ private fun TicketAndTimingSection(
                 MindCoreIcon(
                     imageVector = MindCoreIcons.AlarmAdd,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = if (scheduledAlarmDisplay.isNullOrBlank()) "Set Reminder" else "Edit Reminder",
                     style = MaterialTheme.typography.labelMedium,
@@ -1265,7 +1330,7 @@ private fun TicketAndTimingSection(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .expressivePressScale(muteInteraction, pressedScale = 0.94f)
@@ -1277,15 +1342,41 @@ private fun TicketAndTimingSection(
                             MindCoreIcons.AlarmOff
                         },
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (isAlarmMuted) "Unmute" else "Mute",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1
                     )
                 }
+            }
+            val deleteInteraction = remember { MutableInteractionSource() }
+            Button(
+                onClick = onDeleteReminderClick,
+                shape = CircleShape,
+                interactionSource = deleteInteraction,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(36.dp)
+                    .expressivePressScale(deleteInteraction, pressedScale = 0.94f)
+            ) {
+                MindCoreIcon(
+                    imageVector = MindCoreIcons.Delete,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Delete",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -1311,7 +1402,7 @@ private fun TimingDetailRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f)
             )
             Text(
@@ -1353,6 +1444,7 @@ private fun combineUtcDateAndLocalTime(utcDateMillis: Long, hour: Int, minute: I
     }.timeInMillis
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun CategoryPickerDialog(
     title: String,
@@ -1412,7 +1504,7 @@ internal fun CategoryPickerDialog(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Add Category",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
                             maxLines = 1
                         )
                     }
@@ -1537,7 +1629,7 @@ internal fun CategoryPickerDialog(
                                         if (!meta?.emoji.isNullOrBlank()) {
                                             Text(
                                                 text = meta!!.emoji!!,
-                                                fontSize = 18.sp
+                                                style = MaterialTheme.typography.titleMediumEmphasized
                                             )
                                         } else {
                                             MindCoreIcon(
@@ -1719,162 +1811,71 @@ private fun StatusActionBanner(
 
 @Composable
 private fun AudioMemoPlayerCard(audioPath: String) {
-    var isPlaying by remember { mutableStateOf(false) }
-    var currentMs by remember { mutableIntStateOf(0) }
-    var durationMs by remember { mutableIntStateOf(0) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekFraction by remember { mutableStateOf(0f) }
-    val mediaPlayerHolder = remember { arrayOfNulls<MediaPlayer>(1) }
-
-    DisposableEffect(audioPath) {
-        runCatching {
-            val mp = MediaPlayer().apply {
-                setDataSource(audioPath)
-                prepare()
-                durationMs = duration.coerceAtLeast(0)
-                setOnCompletionListener {
-                    isPlaying = false
-                    currentMs = 0
-                }
-            }
-            mediaPlayerHolder[0] = mp
-        }
-        onDispose {
-            runCatching {
-                mediaPlayerHolder[0]?.stop()
-                mediaPlayerHolder[0]?.release()
-            }
-            mediaPlayerHolder[0] = null
-        }
-    }
-
-    LaunchedEffect(isPlaying, isSeeking) {
-        while (isPlaying && !isSeeking) {
-            val mp = mediaPlayerHolder[0]
-            if (mp != null) {
-                currentMs = runCatching { mp.currentPosition }.getOrDefault(0)
-            }
-            delay(150L)
-        }
-    }
-
-    val progressFraction = if (isSeeking) {
-        seekFraction
-    } else if (durationMs > 0) {
-        (currentMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    val colorScheme = MaterialTheme.colorScheme
+    val playerState = rememberVoiceMemoPlayer(audioPath)
+    val durationMs = playerState.durationMs
+    val currentMs = playerState.currentMs
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MindCoreShapeTokens.Card,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        color = colorScheme.surfaceContainerLow,
+        contentColor = colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val playInteraction = remember { MutableInteractionSource() }
-                FilledIconButton(
-                    onClick = {
-                        if (isPlaying) {
-                            runCatching { mediaPlayerHolder[0]?.pause() }
-                            isPlaying = false
-                        } else {
-                            runCatching {
-                                val mp = mediaPlayerHolder[0] ?: MediaPlayer().apply {
-                                    setDataSource(audioPath)
-                                    prepare()
-                                    durationMs = duration.coerceAtLeast(0)
-                                    setOnCompletionListener {
-                                        isPlaying = false
-                                        currentMs = 0
-                                    }
-                                }.also { mediaPlayerHolder[0] = it }
-                                mp.start()
-                                isPlaying = true
-                            }
-                        }
-                    },
-                    shape = CircleShape,
-                    interactionSource = playInteraction,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier.expressivePressScale(playInteraction, pressedScale = 0.90f)
-                ) {
-                    MindCoreIcon(
-                        imageVector = if (isPlaying) MindCoreIcons.Pause else MindCoreIcons.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause audio memo" else "Play audio memo"
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(2f)) {
                     Text(
                         text = "Voice Memo",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (durationMs > 0) {
-                            val shownMs = if (isSeeking) (seekFraction * durationMs).toInt() else currentMs
-                            "${formatDuration(shownMs)} / ${formatDuration(durationMs)}"
+                            "${formatVoiceMemoDuration(currentMs)} / ${formatVoiceMemoDuration(durationMs)}"
                         } else {
-                            "Tap to play recording"
+                            "Tap play to listen"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
 
-                MindCoreIcon(
-                    imageVector = MindCoreIcons.GraphicEq,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                VoiceMemoPlayerChip(
+                    state = playerState,
+                    modifier = Modifier.weight(1f)
                 )
             }
 
             if (durationMs > 0) {
                 Slider(
-                    value = progressFraction,
-                    onValueChange = { fraction ->
-                        isSeeking = true
-                        seekFraction = fraction
-                    },
-                    onValueChangeFinished = {
-                        val targetMs = (seekFraction * durationMs).toInt().coerceIn(0, durationMs)
-                        runCatching { mediaPlayerHolder[0]?.seekTo(targetMs) }
-                        currentMs = targetMs
-                        isSeeking = false
-                    },
+                    value = playerState.progress,
+                    onValueChange = playerState::updateSeek,
+                    onValueChangeFinished = { playerState.finishSeek(playerState.progress) },
                     colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f)
+                        thumbColor = colorScheme.primary,
+                        activeTrackColor = colorScheme.primary,
+                        inactiveTrackColor = colorScheme.surfaceVariant
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(24.dp)
+                        .height(20.dp)
                 )
             }
         }
     }
-}
-
-private fun formatDuration(ms: Int): String {
-    val totalSec = (ms / 1000).coerceAtLeast(0)
-    return String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
 }
 
 private fun copyToClipboard(context: Context, text: String) {

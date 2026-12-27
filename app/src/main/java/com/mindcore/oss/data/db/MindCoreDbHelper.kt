@@ -11,6 +11,7 @@ class MindCoreDbHelper(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION
 ) {
+    private val appContext: Context = context.applicationContext
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -34,7 +35,9 @@ class MindCoreDbHelper(context: Context) : SQLiteOpenHelper(
                 tags TEXT NOT NULL DEFAULT '',
                 detected_datetime TEXT,
                 reminder_snippet TEXT NOT NULL DEFAULT '',
-                todo_items_json TEXT NOT NULL DEFAULT ''
+                todo_items_json TEXT NOT NULL DEFAULT '',
+                is_alarm_muted INTEGER NOT NULL DEFAULT 0,
+                is_reminder_dismissed INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -84,6 +87,40 @@ class MindCoreDbHelper(context: Context) : SQLiteOpenHelper(
                     "ALTER TABLE $TABLE_SCREENSHOTS ADD COLUMN todo_items_json TEXT NOT NULL DEFAULT ''"
                 )
             }
+        }
+        if (oldVersion < 4) {
+            runCatching {
+                db.execSQL(
+                    "ALTER TABLE $TABLE_SCREENSHOTS ADD COLUMN is_alarm_muted INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+            migrateLegacyAlarmMutePrefs(db)
+        }
+        if (oldVersion < 5) {
+            runCatching {
+                db.execSQL(
+                    "ALTER TABLE $TABLE_SCREENSHOTS ADD COLUMN is_reminder_dismissed INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+    }
+
+    private fun migrateLegacyAlarmMutePrefs(db: SQLiteDatabase) {
+        runCatching {
+            val prefs = appContext.getSharedPreferences(LEGACY_PREFS_ALARMS, Context.MODE_PRIVATE)
+            val allEntries = prefs.all
+            if (allEntries.isNotEmpty()) {
+                for ((key, value) in allEntries) {
+                    if (!key.startsWith("muted_") || value != true) continue
+                    val id = key.removePrefix("muted_").toLongOrNull() ?: continue
+                    db.execSQL(
+                        "UPDATE $TABLE_SCREENSHOTS SET is_alarm_muted = 1 WHERE id = ?",
+                        arrayOf(id)
+                    )
+                }
+                prefs.edit().clear().apply()
+            }
+            appContext.deleteSharedPreferences(LEGACY_PREFS_ALARMS)
         }
     }
 
@@ -256,7 +293,8 @@ class MindCoreDbHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DATABASE_NAME = "mindcore_iteration1.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 5
+        private const val LEGACY_PREFS_ALARMS = "mindcore_alarm_prefs"
 
         const val TABLE_SCREENSHOTS = "screenshots"
         const val TABLE_SCREENSHOTS_FTS = "screenshots_fts"

@@ -23,7 +23,9 @@ data class ScreenshotEntity(
     val tags: String,
     val detectedDatetime: String?,
     val reminderSnippet: String = "",
-    val todoItemsJson: String = ""
+    val todoItemsJson: String = "",
+    val isAlarmMuted: Boolean = false,
+    val isReminderDismissed: Boolean = false
 ) {
     fun isAudioMemo(): Boolean = isAudioPath(filePath)
 
@@ -57,9 +59,11 @@ data class ScreenshotEntity(
         val parsedTags = tagList().ifEmpty {
             listOf(if (isAudio) "Voice Memo" else "Screenshot", category)
         }
-        val hasReminder = !detectedDatetime.isNullOrBlank() ||
-            reminderSnippet.isNotBlank() ||
-            category.equals("event_ticket", ignoreCase = true)
+        val hasReminder = !isReminderDismissed && (
+            !detectedDatetime.isNullOrBlank() ||
+                reminderSnippet.isNotBlank() ||
+                category.equals("event_ticket", ignoreCase = true)
+            )
         val parsedSchedules = if (hasReminder) {
             val formattedTime = ReminderAlarmScheduler.formatDisplayDatetime(detectedDatetime)
                 ?: formattedTimestamp()

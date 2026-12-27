@@ -63,7 +63,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.mindcore.oss.R
 import com.mindcore.oss.ai.local.ForegroundAppTracker
-import com.mindcore.oss.data.CapturedMemoryStore
 import com.mindcore.oss.ocr.ScreenshotOcrProcessor
 import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
@@ -190,7 +189,6 @@ class MindCoreAccessibilityService : AccessibilityService() {
             FileOutputStream(outFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }
-            CapturedMemoryStore.addCapture(applicationContext, outFile.absolutePath)
             ScreenshotOcrProcessor.processCapturedFile(applicationContext, outFile.absolutePath)
             mainHandler.post {
                 triggerCaptureHaptic()

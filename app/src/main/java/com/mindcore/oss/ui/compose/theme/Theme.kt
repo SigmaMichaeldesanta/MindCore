@@ -15,6 +15,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.navigation.UiThemeMode
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -22,6 +23,7 @@ import com.mindcore.oss.ui.compose.navigation.UiThemeMode
 fun MindCoreTheme(
     themeMode: UiThemeMode = UiThemeMode.SYSTEM,
     dynamicThemeEnabled: Boolean = true,
+    oledBlackEnabled: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -31,10 +33,18 @@ fun MindCoreTheme(
     }
 
     val context = LocalContext.current
-    val colorScheme = if (dynamicThemeEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (darkTheme) DarkGreenColorScheme else LightGreenColorScheme
+    // Callers that do not pass an explicit flag (standalone recorder / alarm activities)
+    // pick up the persisted preference directly.
+    val useOledBlack = oledBlackEnabled ?: ThemePreferences.isOledBlackEnabled(context)
+    val useDynamic = dynamicThemeEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !(darkTheme && useOledBlack)
+    val colorScheme = when {
+        useDynamic && darkTheme -> dynamicDarkColorScheme(context)
+        useDynamic -> dynamicLightColorScheme(context)
+        darkTheme && useOledBlack -> DarkOledBlackColorScheme
+        darkTheme -> DarkBlueColorScheme
+        else -> LightBlueColorScheme
     }
 
     val view = LocalView.current

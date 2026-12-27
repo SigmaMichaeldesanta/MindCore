@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +63,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -105,8 +108,10 @@ import com.mindcore.oss.ai.ScreenshotAnalysisWorker
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.settings.CustomCategoryPrefs
 import com.mindcore.oss.ui.compose.components.CarouselEmptyStateCard
+import com.mindcore.oss.ui.compose.components.DeleteMemoryConfirmDialog
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.HideOnScrollState
+import com.mindcore.oss.ui.compose.components.MemoryFeedCard
 import com.mindcore.oss.ui.compose.components.MemoryImageOrPlaceholder
 import com.mindcore.oss.ui.compose.components.MindCoreChip
 import com.mindcore.oss.ui.compose.components.MindCoreFilterChip
@@ -114,15 +119,15 @@ import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.components.MindCoreMultiSelectDock
 import com.mindcore.oss.ui.compose.components.MindCorePillActionButton
-import com.mindcore.oss.ui.compose.components.MindCoreStatusBanner
+import com.mindcore.oss.ui.compose.components.MindCoreSnackbarHost
 import com.mindcore.oss.ui.compose.components.MindCoreTopAppBar
 import com.mindcore.oss.ui.compose.components.SectionActionHeader
+import com.mindcore.oss.ui.compose.components.categoryIconForKey
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.components.rememberHideOnScrollState
 import com.mindcore.oss.ui.compose.navigation.SharedTransitionKeys
 import com.mindcore.oss.ui.compose.screens.collections.CreateCollectionDialog
 import com.mindcore.oss.ui.compose.screens.detail.CategoryPickerDialog
-import com.mindcore.oss.ui.compose.screens.settings.categoryIconForKey
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
 import com.mindcore.oss.ui.compose.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.delay
@@ -145,8 +150,11 @@ fun HomeScreen(
     onOpenMemory: (memoryId: String, isNewlyAnalyzed: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     refreshTrigger: Int = 0,
+    externalStatusMessage: String? = null,
+    onConsumeExternalStatus: () -> Unit = {},
     onSelectionModeChanged: (Boolean) -> Unit = {},
     hideOnScrollState: HideOnScrollState = rememberHideOnScrollState(),
+    listState: LazyListState = rememberLazyListState(),
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     viewModel: HomeViewModel = viewModel()
@@ -155,7 +163,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val reducedMotion = rememberReducedMotionEnabled()
-    val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var showCreateCollectionDialog by rememberSaveable { mutableStateOf(false) }
@@ -209,6 +217,12 @@ fun HomeScreen(
 
     BackHandler(enabled = selectionMode) {
         exitSelectionMode()
+    }
+
+    LaunchedEffect(externalStatusMessage) {
+        val msg = externalStatusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+        onConsumeExternalStatus()
     }
 
     LaunchedEffect(refreshTrigger) {
@@ -302,6 +316,15 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = listBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Search bar sits above the greeting so the primary action is always first.
+                item(key = "search_bar", contentType = "search_bar") {
+                    HomeSearchBar(
+                        onOpenSearch = onOpenSearch,
+                        onRecordVoiceMemo = onRecordVoiceMemo,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
+                    )
+                }
+
                 if (uiState.greetingEnabled && uiState.greetingText.isNotBlank()) {
                     item(key = "greeting_header", contentType = "greeting_header") {
                         Text(
@@ -310,17 +333,9 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp)
                         )
                     }
-                }
-
-                item(key = "search_bar", contentType = "search_bar") {
-                    HomeSearchBar(
-                        onOpenSearch = onOpenSearch,
-                        onRecordVoiceMemo = onRecordVoiceMemo,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
                 }
 
                 // Always-visible hero section carousel (official Material 3 carousel)
@@ -557,46 +572,39 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            item.isAudioMemo -> {
-                                {
-                                    MindCoreChip(
-                                        label = "Voice Memo",
-                                        leadingIcon = MindCoreIcons.Mic,
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
                             else -> null
                         }
 
                         val isSelected = item.memoryId in selectedMemoryIds
 
-                        SelectableMemoryFeedCard(
+                        MemoryFeedCard(
                             title = item.title,
                             summary = item.summary,
                             imagePath = if (item.isAudioMemo) null else item.imagePath,
                             isAudioMemo = item.isAudioMemo,
+                            audioPath = item.audioPath,
                             categoryTag = item.categoryTag,
                             tags = item.tags,
-                            inSelectionMode = selectionMode,
+                            selectionMode = selectionMode,
                             isSelected = isSelected,
-                            reducedMotion = reducedMotion,
-                            onOpenDetail = { onOpenMemory(item.memoryId, isNewlyAnalyzed) },
-                            onEnterSelectionAndSelect = {
+                            onClick = {
+                                if (selectionMode) {
+                                    val updated = if (isSelected) {
+                                        selectedMemoryIds - item.memoryId
+                                    } else {
+                                        selectedMemoryIds + item.memoryId
+                                    }
+                                    selectedMemoryIds = updated
+                                    if (updated.isEmpty()) {
+                                        selectionMode = false
+                                    }
+                                } else {
+                                    onOpenMemory(item.memoryId, isNewlyAnalyzed)
+                                }
+                            },
+                            onLongClick = {
                                 selectionMode = true
                                 selectedMemoryIds = selectedMemoryIds + item.memoryId
-                            },
-                            onToggleSelect = {
-                                val updated = if (isSelected) {
-                                    selectedMemoryIds - item.memoryId
-                                } else {
-                                    selectedMemoryIds + item.memoryId
-                                }
-                                selectedMemoryIds = updated
-                                if (updated.isEmpty()) {
-                                    selectionMode = false
-                                }
                             },
                             modifier = cardModifier,
                             imageModifier = imageModifier,
@@ -786,15 +794,17 @@ fun HomeScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        // Transient status feedback pill
+        // Unified Material 3 Snackbar host
         LaunchedEffect(uiState.statusMessage) {
-            if (uiState.statusMessage != null) {
-                kotlinx.coroutines.delay(2500L)
-                viewModel.consumeStatusMessage()
-            }
+            val msg = uiState.statusMessage ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+            viewModel.consumeStatusMessage()
         }
-        MindCoreStatusBanner(
-            message = uiState.statusMessage,
+        MindCoreSnackbarHost(
+            hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = fabBottomPadding + 72.dp)
@@ -802,52 +812,14 @@ fun HomeScreen(
     }
 
     if (showDeleteConfirmDialog) {
-        val count = selectedMemoryIds.size
-        val noun = if (count == 1) "memory" else "memories"
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            shape = MindCoreShapeTokens.Dialog,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            icon = {
-                MindCoreIcon(
-                    imageVector = MindCoreIcons.Delete,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error
-                )
-            },
-            title = {
-                Text(
-                    text = "Delete $count $noun?",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            },
-            text = {
-                Text(
-                    text = "This permanently removes the selected $noun and any local captures associated with them.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel")
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val toDelete = selectedMemoryIds
-                        showDeleteConfirmDialog = false
-                        viewModel.deleteMemories(toDelete) {
-                            exitSelectionMode()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text("Delete")
+        DeleteMemoryConfirmDialog(
+            count = selectedMemoryIds.size,
+            onDismiss = { showDeleteConfirmDialog = false },
+            onConfirm = {
+                val toDelete = selectedMemoryIds
+                showDeleteConfirmDialog = false
+                viewModel.deleteMemories(toDelete) {
+                    exitSelectionMode()
                 }
             }
         )
@@ -896,67 +868,6 @@ fun HomeScreen(
 
 private fun homeCategoryIconForKey(iconKey: String?): androidx.compose.ui.graphics.vector.ImageVector {
     return categoryIconForKey(iconKey)
-}
-
-@Composable
-private fun CreateCustomCategoryDialog(
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-    onCreate: (String) -> Unit
-) {
-    var categoryName by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = MindCoreShapeTokens.Dialog,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        icon = {
-            MindCoreIcon(
-                imageVector = MindCoreIcons.Label,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(
-                text = "New category",
-                style = MaterialTheme.typography.headlineSmall
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Create a custom category to organize and filter your memories.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = categoryName,
-                    onValueChange = { categoryName = it },
-                    label = { Text("Category name") },
-                    placeholder = { Text("e.g. Homework, Shopping List") },
-                    singleLine = true,
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { err -> { Text(err) } },
-                    shape = MindCoreShapeTokens.Fab,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onCreate(categoryName) },
-                enabled = categoryName.isNotBlank(),
-                shape = CircleShape
-            ) {
-                Text("Add")
-            }
-        }
-    )
 }
 
 @Composable
@@ -1055,7 +966,9 @@ private fun UpcomingRemindersCarousel(
                 modifier = Modifier.fillMaxSize(),
                 placeholderIcon = if (item.isAudioMemo) MindCoreIcons.GraphicEq else MindCoreIcons.Reminder
             )
-            // Bottom scrim for readable text over images using inverseSurface role
+            // Bottom scrim for readable text over images using inverseSurface role.
+            // Reaches full-opacity inverseSurface before the title band so the
+            // high-luminance inverseOnSurface title keeps >= 4.5:1 over any image.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1063,9 +976,12 @@ private fun UpcomingRemindersCarousel(
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f)
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.28f to MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.55f),
+                                0.46f to MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.94f),
+                                0.66f to MaterialTheme.colorScheme.inverseSurface,
+                                1.0f to MaterialTheme.colorScheme.inverseSurface
                             )
                         )
                     )
@@ -1148,266 +1064,3 @@ private fun RetryFailedBanner(
     }
 }
 
-private const val MULTI_SELECT_HOLD_MS = 400L
-private const val MULTI_SELECT_HOLD_GUARD_MS = MULTI_SELECT_HOLD_MS - 40L
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SelectableMemoryFeedCard(
-    title: String,
-    summary: String,
-    imagePath: String?,
-    isAudioMemo: Boolean,
-    categoryTag: String,
-    tags: List<String>,
-    inSelectionMode: Boolean,
-    isSelected: Boolean,
-    reducedMotion: Boolean,
-    onOpenDetail: () -> Unit,
-    onEnterSelectionAndSelect: () -> Unit,
-    onToggleSelect: () -> Unit,
-    modifier: Modifier = Modifier,
-    imageModifier: Modifier = Modifier,
-    bottomStartContent: (@Composable () -> Unit)? = null
-) {
-    val haptics = LocalHapticFeedback.current
-    var isHolding by remember { mutableStateOf(false) }
-
-    val latestOnOpenDetail by rememberUpdatedState(onOpenDetail)
-    val latestOnEnterSelectionAndSelect by rememberUpdatedState(onEnterSelectionAndSelect)
-    val latestOnToggleSelect by rememberUpdatedState(onToggleSelect)
-
-    val containerColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
-        label = "memory_card_container"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
-        label = "memory_card_border"
-    )
-    val targetScale = when {
-        isHolding -> 0.965f
-        isSelected -> 0.988f
-        else -> 1f
-    }
-    val scale by animateFloatAsState(
-        targetValue = if (reducedMotion) 1f else targetScale,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 140),
-        label = "memory_card_scale"
-    )
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 188.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .semantics(mergeDescendants = true) {
-                if (inSelectionMode) {
-                    selected = isSelected
-                }
-            }
-            .clip(MindCoreShapeTokens.Card)
-            .pointerInput(inSelectionMode) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    if (inSelectionMode) {
-                        isHolding = true
-                        val up = waitForUpOrCancellation()
-                        isHolding = false
-                        if (up != null && !up.isConsumed) {
-                            up.consume()
-                            latestOnToggleSelect()
-                        }
-                    } else {
-                        isHolding = true
-                        val startMs = SystemClock.uptimeMillis()
-                        var released = false
-                        var cancelled = false
-                        val pointerChange = withTimeoutOrNull(MULTI_SELECT_HOLD_MS) {
-                            val up = waitForUpOrCancellation()
-                            if (up != null) {
-                                released = true
-                                up
-                            } else {
-                                cancelled = true
-                                null
-                            }
-                        }
-                        isHolding = false
-                        when {
-                            released && pointerChange != null && !pointerChange.isConsumed -> {
-                                pointerChange.consume()
-                                latestOnOpenDetail()
-                            }
-                            !cancelled && pointerChange == null &&
-                                (SystemClock.uptimeMillis() - startMs) >= MULTI_SELECT_HOLD_GUARD_MS -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                latestOnEnterSelectionAndSelect()
-                                waitForUpOrCancellation()?.consume()
-                            }
-                        }
-                    }
-                }
-            },
-        shape = MindCoreShapeTokens.Card,
-        border = if (isSelected) BorderStroke(2.5.dp, borderColor) else null,
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .heightIn(min = 188.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AnimatedVisibility(
-                        visible = inSelectionMode,
-                        enter = fadeIn(animationSpec = tween(if (reducedMotion) 0 else 140)),
-                        exit = fadeOut(animationSpec = tween(if (reducedMotion) 0 else 120))
-                    ) {
-                        MindCoreIcon(
-                            imageVector = if (isSelected) {
-                                MindCoreIcons.CheckCircle
-                            } else {
-                                MindCoreIcons.RadioButtonUnchecked
-                            },
-                            contentDescription = if (isSelected) "Selected" else "Not selected",
-                            tint = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = remember(summary) { summary.replace(Regex("\\s+"), " ").trim() },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = if (bottomStartContent != null || inSelectionMode) 3 else 5,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                val context = LocalContext.current
-                val categoryMeta = remember(categoryTag) {
-                    CustomCategoryPrefs.getCategoryMeta(context, categoryTag.ifBlank { "other" })
-                }
-                val categoryDisplayLabel = remember(categoryMeta, categoryTag) {
-                    categoryMeta?.name ?: CustomCategoryPrefs.displayLabel(categoryTag.ifBlank { "other" })
-                }
-                val visibleTags = remember(tags) { tags.take(2) }
-
-                if (categoryDisplayLabel.isNotBlank() || visibleTags.isNotEmpty() || bottomStartContent != null) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (categoryDisplayLabel.isNotBlank()) {
-                                Surface(
-                                    shape = MindCoreShapeTokens.Chip,
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        if (!categoryMeta?.emoji.isNullOrBlank()) {
-                                            Text(
-                                                text = categoryMeta!!.emoji!!,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        } else {
-                                            MindCoreIcon(
-                                                imageVector = categoryIconForKey(categoryMeta?.iconKey),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = categoryDisplayLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                            visibleTags.forEach { tag ->
-                                Surface(
-                                    shape = MindCoreShapeTokens.Chip,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
-                        if (bottomStartContent != null) {
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                bottomStartContent()
-                            }
-                        }
-                    }
-                }
-            }
-            MemoryImageOrPlaceholder(
-                imagePath = imagePath,
-                contentDescription = title,
-                placeholderIcon = if (isAudioMemo) MindCoreIcons.GraphicEq else MindCoreIcons.Image,
-                modifier = imageModifier
-                    .width(164.dp)
-                    .fillMaxHeight()
-                    .heightIn(min = 188.dp)
-            )
-        }
-    }
-}
