@@ -66,6 +66,35 @@ Open-source Android app (`com.mindcore.oss`) for storing and searching screensho
 * Local models do not stream tokens (output is returned after completion).
 * Archive import/restore is not yet supported.
 
+## How to Get API Keys & Tokens
+
+### Gemini API Token (Cloud AI)
+
+1. Open [Google AI Studio API Keys](https://aistudio.google.com/apikey) and sign in with your Google account.
+2. Click **Create API key** and copy the generated key.
+3. In MindCore, open **Settings > AI Models > Endpoint & API Key**.
+4. Set **Base URL** to `https://generativelanguage.googleapis.com/v1beta/openai`.
+5. Paste your key into **API Key** and save (stored encrypted in Android Keystore).
+
+### Hugging Face Token (Local Gemma Models)
+
+1. Open [Hugging Face](https://huggingface.co/) and sign in or create an account.
+2. Go to **Settings > [Access Tokens](https://huggingface.co/settings/tokens)**.
+3. Click **Create new token**, choose **Read** access, and copy the token (`hf_...`).
+4. In MindCore, open **Settings > AI Models > Summarizer LLM**.
+5. Paste your token into **HF Token (optional)** and save.
+
+### Allow Gemma Model Acknowledgement (Required for Gated Models)
+
+Gated Gemma repositories (such as **Gemma 3 1B IT**) require a one-time license acknowledgement on your Hugging Face account before MindCore can download them:
+
+1. Sign in to the **same Hugging Face account** that owns the Read token saved in MindCore.
+2. Open the model page — for example, [litert-community/Gemma3-1B-IT](https://huggingface.co/litert-community/Gemma3-1B-IT) (or the matching gated Gemma repo).
+3. Review the Gemma terms and click **Acknowledge license** (or **Agree and access repository**).
+4. Once access is granted on Hugging Face, return to MindCore and start the model download again.
+
+> Never share your API key or Hugging Face token publicly.
+
 ## Build
 
 Open in Android Studio (or configure `ANDROID_HOME` / `local.properties`) and build `:app`. Targets `arm64-v8a`, SDK 35, `minSdk 29`.
