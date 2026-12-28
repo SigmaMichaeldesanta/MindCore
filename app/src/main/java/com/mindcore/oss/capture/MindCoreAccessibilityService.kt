@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -68,6 +70,7 @@ import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
 import com.mindcore.oss.ui.compose.navigation.UiThemeMode
+import com.mindcore.oss.ui.compose.theme.rememberReducedMotionEnabled
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
 import com.mindcore.oss.ui.compose.theme.MindCoreTheme
 import com.mindcore.oss.ui.main.MainActivity
@@ -396,6 +399,7 @@ private fun CaptureSavedOverlayContent(
     visible: Boolean,
     onViewClick: () -> Unit
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -404,14 +408,22 @@ private fun CaptureSavedOverlayContent(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically(
-                animationSpec = tween(durationMillis = 220),
-                initialOffsetY = { it }
-            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
-            exit = slideOutVertically(
-                animationSpec = tween(durationMillis = 180),
-                targetOffsetY = { it }
-            ) + fadeOut(animationSpec = tween(durationMillis = 160))
+            enter = if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                slideInVertically(
+                    animationSpec = tween(durationMillis = 220),
+                    initialOffsetY = { it }
+                ) + fadeIn(animationSpec = tween(durationMillis = 200))
+            },
+            exit = if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(
+                    animationSpec = tween(durationMillis = 180),
+                    targetOffsetY = { it }
+                ) + fadeOut(animationSpec = tween(durationMillis = 160))
+            }
         ) {
             Surface(
                 modifier = Modifier

@@ -54,11 +54,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -346,6 +349,9 @@ fun SearchScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var query by rememberSaveable { mutableStateOf("") }
+    var shouldAutoFocus by rememberSaveable { mutableStateOf(true) }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     var activeFilters by remember { mutableStateOf(SearchFilterState()) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -356,6 +362,15 @@ fun SearchScreen(
     var isSearching by remember { mutableStateOf(false) }
 
     val quickTerms = remember { listOf("exam", "ticket", "reminder", "finance", "note") }
+
+    LaunchedEffect(shouldAutoFocus) {
+        if (!shouldAutoFocus) return@LaunchedEffect
+        withFrameNanos { }
+        searchFocusRequester.requestFocus()
+        withFrameNanos { }
+        keyboardController?.show()
+        shouldAutoFocus = false
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -423,7 +438,8 @@ fun SearchScreen(
                     query = query,
                     onQueryChange = { query = it },
                     placeholder = "Search text, tickets, notes",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    focusRequester = searchFocusRequester
                 )
 
                 Surface(

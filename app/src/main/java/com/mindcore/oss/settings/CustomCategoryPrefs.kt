@@ -14,6 +14,14 @@ data class CustomCategoryItem(
     val emoji: String? = null
 )
 
+@Immutable
+data class FilterBarItem(
+    val key: String,
+    val name: String,
+    val iconKey: String? = null,
+    val emoji: String? = null
+)
+
 /**
  * Lightweight plain SharedPreferences store for user-defined memory categories
  * (e.g., "Homework", "Shopping List") with optional icon key or emoji metadata.
@@ -26,6 +34,11 @@ object CustomCategoryPrefs {
     private const val KEY_CATEGORIES = "custom_categories_json"
     private const val KEY_DELETED_BUILT_INS = "deleted_built_in_slugs"
     private const val KEY_BUILT_IN_OVERRIDES = "built_in_overrides"
+    private const val KEY_FILTER_BAR_ORDER = "filter_bar_order_json"
+    private const val KEY_FILTER_BAR_HIDDEN = "filter_bar_hidden_json"
+
+    const val FILTER_KEY_TICKETS = "tickets"
+    const val FILTER_KEY_OTHER = "other"
 
     val AVAILABLE_ICON_KEYS: List<String> = listOf(
         // Core / Organization
@@ -386,6 +399,7 @@ object CustomCategoryPrefs {
             }
             if (customConflict || builtInConflict) return false
 
+            val oldSlug = customItems[customIndex].slug
             customItems[customIndex] = CustomCategoryItem(
                 slug = newSlug,
                 name = cleanedName,
@@ -393,6 +407,7 @@ object CustomCategoryPrefs {
                 emoji = cleanEmoji
             )
             saveCategoryItems(context, customItems)
+            migrateFilterBarKey(context, oldSlug, newSlug)
             return true
         }
 
@@ -435,13 +450,16 @@ object CustomCategoryPrefs {
         if (targetRaw.isEmpty() && targetSlugs.isEmpty()) return 0
 
         var removedCount = 0
+        val removedFilterKeys = mutableSetOf<String>()
 
         // 1. Remove matching custom categories
         val existingCustom = getCustomCategoryItems(context)
         val updatedCustom = existingCustom.filterNot { item ->
-            item.slug.lowercase(Locale.US) in targetRaw ||
+            val matches = item.slug.lowercase(Locale.US) in targetRaw ||
                 item.name.lowercase(Locale.US) in targetRaw ||
                 item.slug in targetSlugs
+            if (matches) removedFilterKeys.add(item.slug)
+            matches
         }
         val customRemoved = existingCustom.size - updatedCustom.size
         if (customRemoved > 0) {
@@ -464,12 +482,16 @@ object CustomCategoryPrefs {
                 toSlug(activeName) in targetSlugs
             if (matches) {
                 deletedBuiltIns.add(slug)
+                removedFilterKeys.add(slug)
                 builtInRemoved++
             }
         }
         if (builtInRemoved > 0) {
             saveDeletedBuiltInSlugs(context, deletedBuiltIns)
             removedCount += builtInRemoved
+        }
+        if (removedFilterKeys.isNotEmpty()) {
+            pruneFilterBarKeys(context, removedFilterKeys)
         }
 
         return removedCount
@@ -496,6 +518,234 @@ object CustomCategoryPrefs {
         val builtIns = getActiveBuiltInCategories(context).map { item -> item.slug to item.name }
         val custom = getCustomCategoryItems(context).map { item -> item.slug to item.name }
         return builtIns + custom
+    }
+
+    private fun normalizeFilterKey(raw: String): String {
+        return when (val slug = toSlug(raw)) {
+            "event_ticket", "ticket", "tickets" -> FILTER_KEY_TICKETS
+            else -> slug
+        }
+    }
+
+    private fun filterPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun readStoredStringList(context: Context, key: String): List<String>? {
+        val raw = filterPrefs(context).getString(key, null) ?: return null
+        return runCatching {
+            val array = JSONArray(raw)
+            val result = mutableListOf<String>()
+            for (i in 0 until array.length()) {
+                val value = array.optString(i).trim()
+                if (value.isNotEmpty() && value !in result) result.add(value)
+            }
+            result
+        }.getOrNull()
+    }
+
+    private fun writeStoredStringList(context: Context, key: String, values: Collection<String>) {
+        val array = JSONArray()
+        values.forEach { array.put(it) }
+        filterPrefs(context).edit().putString(key, array.toString()).apply()
+    }
+
+    private fun activeFilterKeys(context: Context): Set<String> = LinkedHashSet<String>().apply {
+        add(FILTER_KEY_TICKETS)
+        add(FILTER_KEY_OTHER)
+        getActiveBuiltInCategories(context).forEach { add(normalizeFilterKey(it.slug)) }
+        getCustomCategoryItems(context).forEach { add(normalizeFilterKey(it.slug)) }
+    }
+
+    fun filterKeyFor(context: Context, wireOrName: String): String? {
+        val trimmed = wireOrName.trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.US)
+        if (lower == "all") return null
+        if (lower == "tickets" || lower == "ticket") return FILTER_KEY_TICKETS
+        val meta = getCategoryMeta(context, trimmed)
+        if (meta != null) return normalizeFilterKey(meta.slug)
+        return normalizeFilterKey(trimmed).takeIf { it.isNotEmpty() && it != "all" }
+    }
+
+    private fun resolveFilterBarItem(context: Context, rawKey: String): FilterBarItem? {
+        val key = normalizeFilterKey(rawKey)
+        if (key.isEmpty()) return null
+        if (key == FILTER_KEY_TICKETS) {
+            return FilterBarItem(
+                key = FILTER_KEY_TICKETS,
+                name = "Tickets",
+                iconKey = "ticket"
+            )
+        }
+        val meta = getCategoryMeta(context, key) ?: if (key == FILTER_KEY_OTHER) {
+            CustomCategoryItem(slug = FILTER_KEY_OTHER, name = "Other", iconKey = "label")
+        } else {
+            null
+        } ?: return null
+        return FilterBarItem(
+            key = key,
+            name = meta.name,
+            iconKey = meta.iconKey,
+            emoji = meta.emoji
+        )
+    }
+
+    /**
+     * Returns the ordered visible entries for the Home filter bar.
+     * "All" is implicit and always rendered first by the UI; entries here are
+     * built-in shortcuts (Tickets, Other, plus categories added from the picker)
+     * and user-created categories.
+     */
+    fun getFilterBarItems(context: Context): List<FilterBarItem> {
+        val storedOrder = readStoredStringList(context, KEY_FILTER_BAR_ORDER)
+        val hidden = readStoredStringList(context, KEY_FILTER_BAR_HIDDEN)
+            .orEmpty()
+            .map(::normalizeFilterKey)
+            .toSet()
+        val validKeys = activeFilterKeys(context)
+        val keys = if (storedOrder == null) {
+            buildList {
+                add(FILTER_KEY_TICKETS)
+                add(FILTER_KEY_OTHER)
+                getCustomCategoryItems(context).forEach { add(normalizeFilterKey(it.slug)) }
+            }
+        } else {
+            val result = storedOrder
+                .map(::normalizeFilterKey)
+                .filter { it in validKeys }
+                .distinct()
+                .toMutableList()
+            // Newly created custom categories join the bar automatically unless
+            // they were explicitly removed.
+            getCustomCategoryItems(context).forEach { item ->
+                val key = normalizeFilterKey(item.slug)
+                if (key !in hidden && key !in result) result.add(key)
+            }
+            result
+        }
+        return keys
+            .filter { it in validKeys && it !in hidden }
+            .distinct()
+            .mapNotNull { resolveFilterBarItem(context, it) }
+    }
+
+    fun saveFilterBarOrder(context: Context, keys: List<String>) {
+        val normalized = keys
+            .map(::normalizeFilterKey)
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val hidden = readStoredStringList(context, KEY_FILTER_BAR_HIDDEN)
+            .orEmpty()
+            .map(::normalizeFilterKey)
+            .filter { it !in normalized }
+            .toSet()
+        writeStoredStringList(context, KEY_FILTER_BAR_ORDER, normalized)
+        writeStoredStringList(context, KEY_FILTER_BAR_HIDDEN, hidden)
+    }
+
+    fun removeFilterBarItem(context: Context, rawKey: String) {
+        val key = normalizeFilterKey(rawKey)
+        if (key.isEmpty()) return
+        val currentKeys = getFilterBarItems(context)
+            .map { it.key }
+            .filterNot { it == key }
+        val hidden = readStoredStringList(context, KEY_FILTER_BAR_HIDDEN)
+            .orEmpty()
+            .map(::normalizeFilterKey)
+            .toMutableSet()
+            .apply { add(key) }
+        writeStoredStringList(context, KEY_FILTER_BAR_ORDER, currentKeys)
+        writeStoredStringList(context, KEY_FILTER_BAR_HIDDEN, hidden)
+    }
+
+    /**
+     * Ensures [wireOrName] is present on the Home filter bar (unhiding it if it
+     * was previously removed) and returns its resolved item.
+     */
+    fun ensureFilterBarItem(context: Context, wireOrName: String): FilterBarItem? {
+        val key = filterKeyFor(context, wireOrName) ?: return null
+        val currentKeys = getFilterBarItems(context).map { it.key }.toMutableList()
+        if (key !in currentKeys) currentKeys.add(key)
+        val hidden = readStoredStringList(context, KEY_FILTER_BAR_HIDDEN)
+            .orEmpty()
+            .map(::normalizeFilterKey)
+            .filterNot { it == key }
+            .toSet()
+        writeStoredStringList(context, KEY_FILTER_BAR_ORDER, currentKeys)
+        writeStoredStringList(context, KEY_FILTER_BAR_HIDDEN, hidden)
+        return resolveFilterBarItem(context, key)
+    }
+
+    private fun pruneFilterBarKeys(context: Context, rawKeys: Collection<String>) {
+        val targets = rawKeys.map(::normalizeFilterKey).filter { it.isNotEmpty() }.toSet()
+        if (targets.isEmpty()) return
+        val storedOrder = readStoredStringList(context, KEY_FILTER_BAR_ORDER)
+        if (storedOrder != null) {
+            val filtered = storedOrder
+                .map(::normalizeFilterKey)
+                .filterNot { it in targets }
+                .distinct()
+            writeStoredStringList(context, KEY_FILTER_BAR_ORDER, filtered)
+        }
+        val hidden = readStoredStringList(context, KEY_FILTER_BAR_HIDDEN)
+            .orEmpty()
+            .map(::normalizeFilterKey)
+            .filterNot { it in targets }
+        if (hidden.isNotEmpty() || readStoredStringList(context, KEY_FILTER_BAR_HIDDEN) != null) {
+            writeStoredStringList(context, KEY_FILTER_BAR_HIDDEN, hidden)
+        }
+    }
+
+    private fun migrateFilterBarKey(context: Context, oldRaw: String, newRaw: String) {
+        val oldKey = normalizeFilterKey(oldRaw)
+        val newKey = normalizeFilterKey(newRaw)
+        if (oldKey.isEmpty() || newKey.isEmpty() || oldKey == newKey) return
+        val storedOrder = readStoredStringList(context, KEY_FILTER_BAR_ORDER)
+        if (storedOrder != null) {
+            val migrated = storedOrder
+                .map { if (normalizeFilterKey(it) == oldKey) newKey else normalizeFilterKey(it) }
+                .distinct()
+            writeStoredStringList(context, KEY_FILTER_BAR_ORDER, migrated)
+        }
+        val hiddenRaw = readStoredStringList(context, KEY_FILTER_BAR_HIDDEN)
+        if (hiddenRaw != null) {
+            val migrated = hiddenRaw
+                .map { if (normalizeFilterKey(it) == oldKey) newKey else normalizeFilterKey(it) }
+                .distinct()
+            writeStoredStringList(context, KEY_FILTER_BAR_HIDDEN, migrated)
+        }
+    }
+
+    /**
+     * Case/slug/alias-insensitive matching tokens used by Home filters so
+     * built-in wire values (e.g. "code_tech") match their labels ("Tech") for
+     * both image and voice memo cards.
+     */
+    fun categoryMatchTokens(context: Context, wireOrName: String): Set<String> {
+        val trimmed = wireOrName.trim()
+        val out = LinkedHashSet<String>()
+        if (trimmed.isEmpty()) return out
+        fun addValue(value: String) {
+            val clean = value.trim()
+            if (clean.isEmpty()) return
+            out.add(clean.lowercase(Locale.US))
+            val slug = toSlug(clean)
+            if (slug.isNotEmpty()) {
+                out.add(slug)
+                out.add(normalizeFilterKey(slug))
+            }
+            BUILT_IN_LABEL_MAP[clean.lowercase(Locale.US)]?.let { label ->
+                out.add(label.lowercase(Locale.US))
+                val labelSlug = toSlug(label)
+                if (labelSlug.isNotEmpty()) out.add(labelSlug)
+            }
+        }
+        addValue(trimmed)
+        getCategoryMeta(context, trimmed)?.let { meta ->
+            addValue(meta.slug)
+            addValue(meta.name)
+        }
+        return out
     }
 
     fun displayLabel(wireOrLabel: String): String {

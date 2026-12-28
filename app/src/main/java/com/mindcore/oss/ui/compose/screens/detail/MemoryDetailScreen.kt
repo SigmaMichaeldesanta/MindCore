@@ -97,6 +97,7 @@ import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.ocr.TicketReminderExtractor
 import com.mindcore.oss.settings.CustomCategoryPrefs
+import com.mindcore.oss.ui.compose.components.ClearFocusOnImeHidden
 import com.mindcore.oss.ui.compose.components.DeleteMemoryConfirmDialog
 import com.mindcore.oss.ui.compose.components.DeleteReminderConfirmDialog
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
@@ -1516,6 +1517,7 @@ internal fun CategoryPickerDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                ClearFocusOnImeHidden()
                 MindCoreSearchBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },

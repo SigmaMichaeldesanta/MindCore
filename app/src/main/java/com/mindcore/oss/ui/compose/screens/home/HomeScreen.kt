@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
@@ -147,8 +149,11 @@ fun HomeScreen(
     onRecordVoiceMemo: () -> Unit,
     onUploadImage: () -> Unit,
     onSeeAllReminders: () -> Unit,
+    onOpenTasks: () -> Unit,
     onOpenMemory: (memoryId: String, isNewlyAnalyzed: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    summaryRotationCompleted: Boolean = false,
+    onSummaryRotationCompleted: () -> Unit = {},
     refreshTrigger: Int = 0,
     externalStatusMessage: String? = null,
     onConsumeExternalStatus: () -> Unit = {},
@@ -338,6 +343,25 @@ fun HomeScreen(
                     }
                 }
 
+                item(key = "home_summary_header", contentType = "home_summary_header") {
+                    HomeSummaryHeader(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                    )
+                }
+
+                item(key = "home_summary_cards", contentType = "home_summary_cards") {
+                    HomeSummaryCards(
+                        pendingTaskCount = uiState.pendingTaskCount,
+                        upcomingReminderCount = uiState.upcomingReminders.size,
+                        savedTodayCount = uiState.savedTodayCount,
+                        onTasksClick = onOpenTasks,
+                        onRemindersClick = onSeeAllReminders,
+                        completed = summaryRotationCompleted,
+                        onCompleted = onSummaryRotationCompleted,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
                 // Always-visible hero section carousel (official Material 3 carousel)
                 item(key = "upcoming_reminders_header", contentType = "section_header") {
                     SectionActionHeader(
@@ -395,37 +419,52 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            HomeMemoryCategory.entries.forEach { category ->
-                                val isSelected = uiState.selectedCustomCategory == null &&
-                                    uiState.selectedCategory == category
-                                val icon = when (category) {
-                                    HomeMemoryCategory.ALL -> MindCoreIcons.Home
-                                    HomeMemoryCategory.TICKETS -> MindCoreIcons.Ticket
-                                    HomeMemoryCategory.OTHER -> MindCoreIcons.Label
-                                }
-                                MindCoreFilterChip(
-                                    label = category.label,
-                                    selected = isSelected,
-                                    onClick = { onSelectCategory(category) },
-                                    leadingIcon = icon
-                                )
-                            }
-                            uiState.customCategoryItems.forEach { customCategory ->
-                                val isSelected = uiState.selectedCustomCategory.equals(customCategory.name, ignoreCase = true)
-                                val displayChipLabel = if (!customCategory.emoji.isNullOrBlank()) {
-                                    "${customCategory.emoji} ${customCategory.name}"
+                            // "All" is fixed first; every other chip is configured
+                            // from Manage Categories > Edit Filter Bar.
+                            val allSelected = uiState.selectedCustomCategory == null &&
+                                uiState.selectedCategory == HomeMemoryCategory.ALL
+                            MindCoreFilterChip(
+                                label = HomeMemoryCategory.ALL.label,
+                                selected = allSelected,
+                                onClick = { onSelectCategory(HomeMemoryCategory.ALL) },
+                                leadingIcon = MindCoreIcons.Home
+                            )
+                            uiState.filterBarItems.forEach { filterItem ->
+                                val isSpecial = filterItem.key == CustomCategoryPrefs.FILTER_KEY_TICKETS ||
+                                    filterItem.key == CustomCategoryPrefs.FILTER_KEY_OTHER
+                                val isSelected = if (isSpecial) {
+                                    uiState.selectedCustomCategory == null && when (filterItem.key) {
+                                        CustomCategoryPrefs.FILTER_KEY_TICKETS ->
+                                            uiState.selectedCategory == HomeMemoryCategory.TICKETS
+                                        else -> uiState.selectedCategory == HomeMemoryCategory.OTHER
+                                    }
                                 } else {
-                                    customCategory.name
+                                    uiState.selectedCustomCategory.equals(filterItem.name, ignoreCase = true) ||
+                                        uiState.selectedCustomCategory.equals(filterItem.key, ignoreCase = true)
                                 }
-                                val chipIcon = if (!customCategory.emoji.isNullOrBlank()) {
-                                    null
+                                val displayChipLabel = if (!filterItem.emoji.isNullOrBlank()) {
+                                    "${filterItem.emoji} ${filterItem.name}"
                                 } else {
-                                    homeCategoryIconForKey(customCategory.iconKey)
+                                    filterItem.name
+                                }
+                                val chipIcon = when {
+                                    !filterItem.emoji.isNullOrBlank() -> null
+                                    filterItem.key == CustomCategoryPrefs.FILTER_KEY_TICKETS -> MindCoreIcons.Ticket
+                                    filterItem.key == CustomCategoryPrefs.FILTER_KEY_OTHER -> MindCoreIcons.Label
+                                    else -> homeCategoryIconForKey(filterItem.iconKey)
                                 }
                                 MindCoreFilterChip(
                                     label = displayChipLabel,
                                     selected = isSelected,
-                                    onClick = { onSelectCustomCategory(customCategory.name) },
+                                    onClick = {
+                                        when (filterItem.key) {
+                                            CustomCategoryPrefs.FILTER_KEY_TICKETS ->
+                                                onSelectCategory(HomeMemoryCategory.TICKETS)
+                                            CustomCategoryPrefs.FILTER_KEY_OTHER ->
+                                                onSelectCategory(HomeMemoryCategory.OTHER)
+                                            else -> onSelectCustomCategory(filterItem.name)
+                                        }
+                                    },
                                     leadingIcon = chipIcon
                                 )
                             }
@@ -492,7 +531,7 @@ fun HomeScreen(
                                 HomeMemoryCategory.TICKETS ->
                                     "No tickets yet" to "Event passes, flight bookings, and travel tickets will appear here automatically."
                                 HomeMemoryCategory.OTHER ->
-                                    "No other memories" to "Non-ticket captures, notes, and voice memos will appear here."
+                                    "No other memories" to "Memories without a specific category will appear here."
                             }
                         }
                         EmptyStateCard(
@@ -618,8 +657,8 @@ fun HomeScreen(
         // Scrim when FAB menu is expanded
         AnimatedVisibility(
             visible = fabMenuExpanded && !selectionMode,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut()
         ) {
             Box(
                 modifier = Modifier
@@ -702,8 +741,16 @@ fun HomeScreen(
                             )
                             AnimatedVisibility(
                                 visible = fabExpanded,
-                                enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                                exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                enter = if (reducedMotion) {
+                                    EnterTransition.None
+                                } else {
+                                    expandHorizontally(expandFrom = Alignment.Start) + fadeIn()
+                                },
+                                exit = if (reducedMotion) {
+                                    ExitTransition.None
+                                } else {
+                                    shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Spacer(modifier = Modifier.width(12.dp))

@@ -710,7 +710,7 @@ private fun ReminderCard(
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(

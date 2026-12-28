@@ -83,6 +83,7 @@ fun SearchableModelPickerSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
         ) {
+            ClearFocusOnImeHidden()
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLargeEmphasized,

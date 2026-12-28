@@ -1,8 +1,10 @@
 package com.mindcore.oss.ui.compose.components
 
+import android.icu.text.BreakIterator
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.mindcore.oss.settings.CustomCategoryItem
 import com.mindcore.oss.settings.CustomCategoryPrefs
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
+import java.util.Locale
 
 /**
  * Shared Material 3 confirmation dialog for deleting one or more memories.
@@ -280,7 +283,9 @@ fun AddEditCategoryDialog(
     var selectedIconKey by remember(existingItem) {
         mutableStateOf(existingItem?.iconKey ?: CustomCategoryPrefs.AVAILABLE_ICON_KEYS.first())
     }
-    var emojiText by remember(existingItem) { mutableStateOf(existingItem?.emoji.orEmpty()) }
+    var emojiText by remember(existingItem) {
+        mutableStateOf(singleGraphemeOrEmpty(existingItem?.emoji.orEmpty()))
+    }
     var nameError by remember { mutableStateOf<String?>(null) }
 
     val iconKeys = remember { CustomCategoryPrefs.AVAILABLE_ICON_KEYS }
@@ -316,6 +321,7 @@ fun AddEditCategoryDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                ClearFocusOnImeHidden()
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
@@ -398,7 +404,7 @@ fun AddEditCategoryDialog(
                     OutlinedTextField(
                         value = emojiText,
                         onValueChange = { input ->
-                            emojiText = input.take(8)
+                            emojiText = singleGraphemeOrEmpty(input)
                         },
                         label = { Text("Enter or paste emoji") },
                         placeholder = { Text("e.g. \uD83D\uDCDA  \uD83D\uDED2  ✈️") },
@@ -407,36 +413,45 @@ fun AddEditCategoryDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        iconKeys.forEach { key ->
-                            val isSelected = selectedIconKey == key
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                                contentColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { selectedIconKey = key }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    MindCoreIcon(
-                                        imageVector = categoryIconForKey(key),
-                                        contentDescription = key,
-                                        modifier = Modifier.size(22.dp)
-                                    )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val columns = 5
+                        val spacing = 8.dp
+                        val cellSize = ((maxWidth - spacing * (columns - 1).toFloat()) / columns.toFloat())
+                            .coerceIn(44.dp, 52.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                space = spacing,
+                                alignment = Alignment.CenterHorizontally
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(spacing),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            iconKeys.forEach { key ->
+                                val isSelected = selectedIconKey == key
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    contentColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier
+                                        .size(cellSize)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedIconKey = key }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        MindCoreIcon(
+                                            imageVector = categoryIconForKey(key),
+                                            contentDescription = key,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -451,7 +466,11 @@ fun AddEditCategoryDialog(
                     if (trimmedName.isEmpty()) {
                         nameError = "Please enter a category name"
                     } else {
-                        val finalEmoji = if (useEmoji) emojiText.trim().takeIf { it.isNotEmpty() } else null
+                        val finalEmoji = if (useEmoji) {
+                            singleGraphemeOrEmpty(emojiText).takeIf { it.isNotEmpty() }
+                        } else {
+                            null
+                        }
                         val finalIconKey = if (finalEmoji == null) selectedIconKey else null
                         onSave(trimmedName, finalIconKey, finalEmoji)
                     }
@@ -467,4 +486,17 @@ fun AddEditCategoryDialog(
             }
         }
     )
+}
+
+/**
+ * Keeps only the first user-perceived character (grapheme cluster) so the field accepts
+ * a single letter or one emoji, including multi-codepoint emoji such as flags or ZWJ sequences.
+ */
+private fun singleGraphemeOrEmpty(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+    iterator.setText(trimmed)
+    val firstEnd = iterator.next()
+    return if (firstEnd > 0) trimmed.substring(0, firstEnd) else ""
 }

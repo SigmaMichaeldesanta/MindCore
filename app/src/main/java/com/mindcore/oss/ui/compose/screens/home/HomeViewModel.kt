@@ -12,6 +12,7 @@ import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.model.MemoryItem
 import com.mindcore.oss.settings.CustomCategoryItem
 import com.mindcore.oss.settings.CustomCategoryPrefs
+import com.mindcore.oss.settings.FilterBarItem
 import com.mindcore.oss.settings.GreetingPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,12 +66,28 @@ data class HomeUiState(
     val selectedCustomCategory: String? = null,
     val customCategories: List<String> = emptyList(),
     val customCategoryItems: List<CustomCategoryItem> = emptyList(),
+    val filterBarItems: List<FilterBarItem> = emptyList(),
     val selectableCategories: List<Pair<String, String>> = emptyList(),
     val upcomingReminders: List<HomeReminderPreview> = emptyList(),
     val allMemories: List<HomeMemoryCardItem> = emptyList(),
     val filteredMemories: List<HomeMemoryCardItem> = emptyList(),
     val failedCount: Int = 0,
+    val pendingTaskCount: Int = 0,
+    val savedTodayCount: Int = 0,
     val statusMessage: String? = null
+)
+
+private data class HomeLoadResult(
+    val memories: List<HomeMemoryCardItem>,
+    val upcomingReminders: List<HomeReminderPreview>,
+    val failedCount: Int,
+    val customCategoryItems: List<CustomCategoryItem>,
+    val selectableCategories: List<Pair<String, String>>,
+    val greetingEnabled: Boolean,
+    val greetingText: String,
+    val filterBarItems: List<FilterBarItem>,
+    val pendingTaskCount: Int,
+    val savedTodayCount: Int
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -136,28 +153,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val appContext = getApplication<Application>()
-        val meta = CustomCategoryPrefs.getCategoryMeta(appContext, trimmed)
-        val displayName = meta?.name ?: CustomCategoryPrefs.displayLabel(trimmed)
-        val slug = meta?.slug ?: CustomCategoryPrefs.toSlug(trimmed)
-        val newItem = meta ?: CustomCategoryItem(slug = slug, name = displayName)
-
-        // Ensure the chosen category is present in the visible filter chips row
-        val existingCustom = _uiState.value.customCategoryItems
-        val alreadyVisible = existingCustom.any {
-            it.slug.equals(newItem.slug, ignoreCase = true) ||
-                it.name.equals(newItem.name, ignoreCase = true)
+        val resolvedKey = CustomCategoryPrefs.filterKeyFor(appContext, trimmed)
+        if (resolvedKey == CustomCategoryPrefs.FILTER_KEY_TICKETS) {
+            selectCategory(HomeMemoryCategory.TICKETS)
+            return
         }
-        val updatedItems = if (alreadyVisible) {
-            existingCustom
-        } else {
-            existingCustom + newItem
+        val ensured = CustomCategoryPrefs.ensureFilterBarItem(appContext, trimmed) ?: return
+        if (ensured.key == CustomCategoryPrefs.FILTER_KEY_OTHER) {
+            selectCategory(HomeMemoryCategory.OTHER)
+            return
         }
+        val filterBarItems = CustomCategoryPrefs.getFilterBarItems(appContext)
+        val selectable = CustomCategoryPrefs.allSelectableCategories(appContext)
         _uiState.update { state ->
             state.copy(
-                customCategoryItems = updatedItems,
-                customCategories = updatedItems.map { it.name },
-                selectedCustomCategory = newItem.name,
-                filteredMemories = filterMemories(state.allMemories, state.selectedCategory, newItem.name)
+                filterBarItems = filterBarItems,
+                selectableCategories = selectable,
+                selectedCustomCategory = ensured.name,
+                filteredMemories = filterMemories(state.allMemories, state.selectedCategory, ensured.name)
             )
         }
     }
@@ -178,12 +191,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         val updatedItems = CustomCategoryPrefs.getCustomCategoryItems(appContext)
         val updatedCustom = updatedItems.map { it.name }
+        val filterBarItems = CustomCategoryPrefs.getFilterBarItems(appContext)
         val selectable = CustomCategoryPrefs.allSelectableCategories(appContext)
         val selectedCustom = if (selectAfterCreate) cleaned else _uiState.value.selectedCustomCategory
         _uiState.update { state ->
             state.copy(
                 customCategories = updatedCustom,
                 customCategoryItems = updatedItems,
+                filterBarItems = filterBarItems,
                 selectableCategories = selectable,
                 selectedCustomCategory = selectedCustom,
                 filteredMemories = filterMemories(state.allMemories, state.selectedCategory, selectedCustom),
@@ -199,24 +214,34 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         customCategory: String?
     ): List<HomeMemoryCardItem> {
         if (!customCategory.isNullOrBlank()) {
-            val targetLabel = customCategory.trim().lowercase(Locale.US)
-            val targetSlug = CustomCategoryPrefs.toSlug(customCategory)
+            val appContext = getApplication<Application>()
+            val targetTokens = CustomCategoryPrefs.categoryMatchTokens(appContext, customCategory)
+            if (targetTokens.isEmpty()) return emptyList()
             return allMemories.filter { item ->
-                val catLower = item.categoryTag.trim().lowercase(Locale.US)
-                val catSlug = CustomCategoryPrefs.toSlug(item.categoryTag)
-                catLower == targetLabel ||
-                    (targetSlug.isNotEmpty() && catSlug == targetSlug) ||
+                val categoryTokens = CustomCategoryPrefs.categoryMatchTokens(appContext, item.categoryTag)
+                categoryTokens.any { it in targetTokens } ||
                     item.tags.any { tag ->
-                        val tLower = tag.trim().lowercase(Locale.US)
-                        tLower == targetLabel ||
-                            (targetSlug.isNotEmpty() && CustomCategoryPrefs.toSlug(tag) == targetSlug)
+                        CustomCategoryPrefs.categoryMatchTokens(appContext, tag).any { it in targetTokens }
                     }
             }
         }
         return when (category) {
             HomeMemoryCategory.ALL -> allMemories
             HomeMemoryCategory.TICKETS -> allMemories.filter { it.isTicket }
-            HomeMemoryCategory.OTHER -> allMemories.filter { !it.isTicket }
+            HomeMemoryCategory.OTHER -> {
+                val appContext = getApplication<Application>()
+                val otherTokens = CustomCategoryPrefs.categoryMatchTokens(appContext, "other")
+                allMemories.filter { item ->
+                    val rawCategory = item.categoryTag.trim()
+                    if (rawCategory.isEmpty()) {
+                        !item.isTicket
+                    } else {
+                        !item.isTicket && CustomCategoryPrefs
+                            .categoryMatchTokens(appContext, rawCategory)
+                            .any { it in otherTokens }
+                    }
+                }
+            }
         }
     }
 
@@ -351,6 +376,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
                 val combined = dbItems
                 val now = System.currentTimeMillis()
+                val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                val todayKey = dayFormat.format(Date(now))
+                val savedTodayCount = dbEntities.count { entity ->
+                    dayFormat.format(Date(entity.capturedAt)) == todayKey
+                }
+                val pendingTaskCount = dbItems.sumOf { (_, meta) ->
+                    meta.third.todos.count { !it.isDone }
+                }
                 val upcomingReminders = combined
                     .mapNotNull { (card, meta) ->
                         val (rawIso, isDismissed, mem) = meta
@@ -378,52 +411,52 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
                 val customCategoryItems = CustomCategoryPrefs.getCustomCategoryItems(appContext)
                 val selectableCategories = CustomCategoryPrefs.allSelectableCategories(appContext)
+                val filterBarItems = CustomCategoryPrefs.getFilterBarItems(appContext)
                 val greetingEnabled = GreetingPreferences.isGreetingEnabled(appContext)
                 val greetingText = GreetingPreferences.formatGreeting(appContext)
-                Triple(
-                    combined.map { it.first },
-                    upcomingReminders,
-                    Triple(failedCount, customCategoryItems to selectableCategories, greetingEnabled to greetingText)
+                HomeLoadResult(
+                    memories = combined.map { it.first },
+                    upcomingReminders = upcomingReminders,
+                    failedCount = failedCount,
+                    customCategoryItems = customCategoryItems,
+                    selectableCategories = selectableCategories,
+                    greetingEnabled = greetingEnabled,
+                    greetingText = greetingText,
+                    filterBarItems = filterBarItems,
+                    pendingTaskCount = pendingTaskCount,
+                    savedTodayCount = savedTodayCount
                 )
             }
 
             _uiState.update { state ->
-                val customCategoryItems = loaded.third.second.first
-                val selectableCategories = loaded.third.second.second
-                val customCategories = customCategoryItems.map { it.name }
-                val (greetingEnabled, greetingText) = loaded.third.third
+                val customCategories = loaded.customCategoryItems.map { it.name }
                 val selectedCustom = state.selectedCustomCategory?.takeIf { sel ->
-                    customCategories.any { it.equals(sel, ignoreCase = true) } ||
-                        selectableCategories.any { (w, l) ->
-                            w.equals(sel, ignoreCase = true) || l.equals(sel, ignoreCase = true)
-                        }
-                }
-                val mergedFilterItems = buildList {
-                    addAll(customCategoryItems)
-                    state.customCategoryItems.forEach { existing ->
-                        if (none { it.slug.equals(existing.slug, ignoreCase = true) }) {
-                            val existsInSelectable = selectableCategories.any { (w, l) ->
-                                w.equals(existing.slug, ignoreCase = true) ||
-                                    l.equals(existing.name, ignoreCase = true)
-                            }
-                            if (existsInSelectable) {
-                                add(CustomCategoryPrefs.getCategoryMeta(appContext, existing.slug) ?: existing)
-                            }
-                        }
+                    loaded.filterBarItems.any { item ->
+                        item.key.equals(sel, ignoreCase = true) ||
+                            item.name.equals(sel, ignoreCase = true)
                     }
+                }
+                val nextSelectedCategory = if (state.selectedCustomCategory != null && selectedCustom == null) {
+                    HomeMemoryCategory.ALL
+                } else {
+                    state.selectedCategory
                 }
                 state.copy(
                     isLoading = false,
-                    greetingEnabled = greetingEnabled,
-                    greetingText = greetingText,
-                    customCategories = mergedFilterItems.map { it.name },
-                    customCategoryItems = mergedFilterItems,
-                    selectableCategories = selectableCategories,
+                    greetingEnabled = loaded.greetingEnabled,
+                    greetingText = loaded.greetingText,
+                    customCategories = customCategories,
+                    customCategoryItems = loaded.customCategoryItems,
+                    filterBarItems = loaded.filterBarItems,
+                    selectableCategories = loaded.selectableCategories,
+                    selectedCategory = nextSelectedCategory,
                     selectedCustomCategory = selectedCustom,
-                    allMemories = loaded.first,
-                    filteredMemories = filterMemories(loaded.first, state.selectedCategory, selectedCustom),
-                    upcomingReminders = loaded.second,
-                    failedCount = loaded.third.first
+                    allMemories = loaded.memories,
+                    filteredMemories = filterMemories(loaded.memories, nextSelectedCategory, selectedCustom),
+                    upcomingReminders = loaded.upcomingReminders,
+                    failedCount = loaded.failedCount,
+                    pendingTaskCount = loaded.pendingTaskCount,
+                    savedTodayCount = loaded.savedTodayCount
                 )
             }
         }

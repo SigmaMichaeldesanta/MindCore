@@ -774,13 +774,16 @@ fun MindCoreFilterChip(
     leadingIcon: ImageVector? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val reducedMotion = rememberReducedMotionEnabled()
     val containerColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180),
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (reducedMotion) 0 else 180
+        ),
         label = "filter_chip_bg"
     )
     val contentColor by androidx.compose.animation.animateColorAsState(
@@ -789,7 +792,9 @@ fun MindCoreFilterChip(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180),
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (reducedMotion) 0 else 180
+        ),
         label = "filter_chip_fg"
     )
     Surface(

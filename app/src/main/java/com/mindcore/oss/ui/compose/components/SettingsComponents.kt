@@ -60,13 +60,13 @@ fun SectionHeading(
 /**
  * Responsive Settings section container:
  * fillMaxWidth, wrapContentHeight, 28.dp corners, 16.dp padding.
- * Defaults to tonal surfaceContainerLow / onSurface so page sections stay quiet;
- * callers can override containerColor/contentColor for other tonal groupings.
+ * Defaults to tonal surfaceContainer / onSurface so every Settings section has the same
+ * clear card elevation as Home memories; callers can override for special groupings.
  */
 @Composable
 fun SettingsSectionContainer(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     content: @Composable ColumnScope.() -> Unit
 ) {

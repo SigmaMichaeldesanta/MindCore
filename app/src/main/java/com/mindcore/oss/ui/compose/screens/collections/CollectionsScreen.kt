@@ -65,6 +65,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.mindcore.oss.ai.RetroactiveCollectionWorker
 import com.mindcore.oss.ai.ScreenshotAnalysisWorker
+import com.mindcore.oss.ui.compose.components.ClearFocusOnImeHidden
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.MemoryFeedCard
 import com.mindcore.oss.ui.compose.components.MemoryImageOrPlaceholder
@@ -277,7 +278,7 @@ fun CollectionsScreen(
         ModalBottomSheet(
             onDismissRequest = viewModel::dismissSelectedCollection,
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             shape = RoundedCornerShape(
                 topStart = 28.dp,
                 topEnd = 28.dp
@@ -411,7 +412,7 @@ private fun FeaturedCollectionCard(
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(
@@ -542,13 +543,13 @@ private fun CollectionGridCard(
             badgeContent = MaterialTheme.colorScheme.onPrimaryContainer
         }
         useTertiaryTint -> {
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
             contentColor = MaterialTheme.colorScheme.onSurface
             badgeContainer = MaterialTheme.colorScheme.tertiaryContainer
             badgeContent = MaterialTheme.colorScheme.onTertiaryContainer
         }
         else -> {
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
             contentColor = MaterialTheme.colorScheme.onSurface
             badgeContainer = MaterialTheme.colorScheme.secondaryContainer
             badgeContent = MaterialTheme.colorScheme.onSecondaryContainer
@@ -721,6 +722,7 @@ fun CreateCollectionDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                ClearFocusOnImeHidden()
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

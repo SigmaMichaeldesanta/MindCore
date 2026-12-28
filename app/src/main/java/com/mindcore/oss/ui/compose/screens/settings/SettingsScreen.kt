@@ -13,14 +13,21 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -31,6 +38,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -47,12 +55,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -93,6 +102,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -132,7 +142,10 @@ import com.mindcore.oss.ui.compose.components.SettingsSwitchRow
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.components.rememberHideOnScrollState
 import com.mindcore.oss.ui.compose.navigation.UiThemeMode
+import com.mindcore.oss.ui.compose.theme.MindCoreMotionTokens
+import com.mindcore.oss.ui.compose.theme.mindCoreBouncySlideTransition
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
+import com.mindcore.oss.ui.compose.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -143,7 +156,9 @@ import com.mindcore.oss.ai.local.LocalModelDownloadState
 import com.mindcore.oss.ai.local.LocalModelTier
 import com.mindcore.oss.ai.local.TierCompatibility
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
+import com.mindcore.oss.ui.compose.components.ExportDialog
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * MindCore Settings screen built with Material 3 Expressive components.
@@ -202,6 +217,47 @@ private enum class SettingsSubPage(val title: String) {
     Categories("Manage Categories")
 }
 
+/** Hierarchy depth used to derive slide direction: deeper = forward (left), shallower = back (right). */
+private val SettingsSubPage.depth: Int
+    get() = when (this) {
+        SettingsSubPage.Root -> 0
+        SettingsSubPage.Appearance,
+        SettingsSubPage.AiModels,
+        SettingsSubPage.Security,
+        SettingsSubPage.Alarms -> 1
+        SettingsSubPage.Categories,
+        SettingsSubPage.CloudProvider,
+        SettingsSubPage.SummarizerLlm,
+        SettingsSubPage.OcrAndAsr,
+        SettingsSubPage.EngineStorage -> 2
+    }
+
+private val SettingsSubPage.usesPageHeader: Boolean
+    get() = this == SettingsSubPage.Appearance ||
+        this == SettingsSubPage.AiModels ||
+        this == SettingsSubPage.OcrAndAsr ||
+        this == SettingsSubPage.EngineStorage ||
+        this == SettingsSubPage.Security
+
+private fun AnimatedContentTransitionScope<SettingsSubPage>.settingsPageTransition(
+    reducedMotion: Boolean
+): ContentTransform = mindCoreBouncySlideTransition(
+    reducedMotion = reducedMotion,
+    direction = if (targetState.depth >= initialState.depth) 1 else -1
+)
+
+private fun AnimatedContentTransitionScope<OcrAsrTab>.ocrAsrTabTransition(
+    reducedMotion: Boolean
+): ContentTransform = mindCoreBouncySlideTransition(
+    reducedMotion = reducedMotion,
+    direction = if (targetState.ordinal > initialState.ordinal) 1 else -1,
+    exitDivisor = 3,
+    animationSpec = MindCoreMotionTokens.BouncyTabSlide,
+    fadeInMs = 140,
+    fadeOutMs = 120,
+    snapSize = true
+)
+
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class
@@ -217,7 +273,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val listState = rememberLazyListState()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val pageListStates = remember {
+        SettingsSubPage.entries.associateWith { LazyListState() }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -270,6 +329,7 @@ fun SettingsScreen(
     var currentPage by rememberSaveable { mutableStateOf(SettingsSubPage.Root) }
     var showCloudModelPicker by remember { mutableStateOf(false) }
     var showAppIconPicker by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var hfTokenVisible by remember { mutableStateOf(false) }
     var summarizerQuery by remember { mutableStateOf("") }
@@ -342,7 +402,8 @@ fun SettingsScreen(
 
     val isTopOfList by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 0
+            val state = pageListStates.getValue(currentPage)
+            state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset <= 0
         }
     }
 
@@ -355,6 +416,7 @@ fun SettingsScreen(
         isAnyFieldFocused,
         showCloudModelPicker,
         showAppIconPicker,
+        showExportDialog,
         currentPage
     ) {
         hideOnScrollState.setPinnedVisible(
@@ -362,6 +424,7 @@ fun SettingsScreen(
                 isAnyFieldFocused ||
                 showCloudModelPicker ||
                 showAppIconPicker ||
+                showExportDialog ||
                 currentPage != SettingsSubPage.Root
         )
     }
@@ -440,47 +503,53 @@ fun SettingsScreen(
     val onOpenCloudPicker = remember { { showCloudModelPicker = true } }
     val onToggleApiKeyVisibility = remember { { apiKeyVisible = !apiKeyVisible } }
 
-    val usesPageHeader = currentPage == SettingsSubPage.Appearance ||
-        currentPage == SettingsSubPage.AiModels ||
-        currentPage == SettingsSubPage.OcrAndAsr ||
-        currentPage == SettingsSubPage.EngineStorage ||
-        currentPage == SettingsSubPage.Security
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colorScheme.surface)
             .nestedScroll(hideOnScrollState.nestedScrollConnection)
     ) {
-        if (currentPage == SettingsSubPage.Categories) {
-            ManageCategoriesScreen(
-                onBack = navigateBack,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colorScheme.surface)
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = if (usesPageHeader) {
-                        topBarTotalHeight
-                    } else {
-                        topBarTotalHeight + 8.dp
-                    },
-                    bottom = bottomBarInsetPadding + navBarBottom + 24.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                when (currentPage) {
+        AnimatedContent(
+            targetState = currentPage,
+            transitionSpec = { settingsPageTransition(reducedMotion) },
+            label = "settings_sub_page",
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            if (page == SettingsSubPage.Categories) {
+                ManageCategoriesScreen(
+                    onBack = navigateBack,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colorScheme.surface)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colorScheme.surface)
+                ) {
+                    val pageListState = pageListStates.getValue(page)
+                    LazyColumn(
+                        state = pageListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = if (page.usesPageHeader) {
+                                topBarTotalHeight
+                            } else {
+                                topBarTotalHeight + 8.dp
+                            },
+                            bottom = bottomBarInsetPadding + navBarBottom + 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        when (page) {
                     SettingsSubPage.Root -> {
                         // 1. Appearance & Themes
                         item(key = "root_appearance", contentType = "root_nav_card") {
                             SettingsSectionContainer(
-                                containerColor = colorScheme.surfaceContainerLow,
+                                containerColor = colorScheme.surfaceContainer,
                                 contentColor = colorScheme.onSurface
                             ) {
                                 SettingsActionRow(
@@ -503,7 +572,7 @@ fun SettingsScreen(
                                 else -> "Disabled"
                             }
                             SettingsSectionContainer(
-                                containerColor = colorScheme.surfaceContainerLow,
+                                containerColor = colorScheme.surfaceContainer,
                                 contentColor = colorScheme.onSurface
                             ) {
                                 SettingsActionRow(
@@ -520,7 +589,7 @@ fun SettingsScreen(
                         // 3. Security
                         item(key = "root_security", contentType = "root_nav_card") {
                             SettingsSectionContainer(
-                                containerColor = colorScheme.surfaceContainerLow,
+                                containerColor = colorScheme.surfaceContainer,
                                 contentColor = colorScheme.onSurface
                             ) {
                                 SettingsActionRow(
@@ -537,7 +606,7 @@ fun SettingsScreen(
                         // 4. Alarms & Reminders
                         item(key = "root_alarms", contentType = "root_nav_card") {
                             SettingsSectionContainer(
-                                containerColor = colorScheme.surfaceContainerLow,
+                                containerColor = colorScheme.surfaceContainer,
                                 contentColor = colorScheme.onSurface
                             ) {
                                 SettingsActionRow(
@@ -547,6 +616,22 @@ fun SettingsScreen(
                                     trailingValue = "${uiState.snoozeMinutes}m",
                                     contentColor = colorScheme.onSurface,
                                     onClick = { currentPage = SettingsSubPage.Alarms }
+                                )
+                            }
+                        }
+
+                        // 5. Export Data
+                        item(key = "root_export_data", contentType = "root_nav_card") {
+                            SettingsSectionContainer(
+                                containerColor = colorScheme.surfaceContainer,
+                                contentColor = colorScheme.onSurface
+                            ) {
+                                SettingsActionRow(
+                                    title = "Export Data",
+                                    subtitle = "Save notes, images & audio as a ZIP archive",
+                                    leadingIcon = MindCoreIcons.Download,
+                                    contentColor = colorScheme.onSurface,
+                                    onClick = { showExportDialog = true }
                                 )
                             }
                         }
@@ -621,7 +706,7 @@ fun SettingsScreen(
                                 else -> "$count custom categories · Add, edit, or delete"
                             }
                             SettingsSectionContainer(
-                                containerColor = colorScheme.surfaceContainerLow,
+                                containerColor = colorScheme.surfaceContainer,
                                 contentColor = colorScheme.onSurface
                             ) {
                                 SettingsActionRow(
@@ -646,6 +731,29 @@ fun SettingsScreen(
                                 selectedIcon = uiState.selectedAppIcon,
                                 onClick = { showAppIconPicker = true }
                             )
+                        }
+
+                        item(key = "heading_motion", contentType = "heading") {
+                            SectionHeading(
+                                text = "Motion",
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+
+                        item(key = "card_reduce_motion", contentType = "motion_card") {
+                            SettingsSectionContainer(
+                                containerColor = colorScheme.surfaceContainer,
+                                contentColor = colorScheme.onSurface
+                            ) {
+                                SettingsSwitchRow(
+                                    label = "Reduce Motion",
+                                    subtitle = "Turn off page transitions and bouncy animations",
+                                    checked = uiState.reduceMotionEnabled,
+                                    leadingIcon = MindCoreIcons.Speed,
+                                    contentColor = colorScheme.onSurface,
+                                    onCheckedChange = viewModel::setReduceMotionEnabled
+                                )
+                            }
                         }
                     }
 
@@ -878,75 +986,83 @@ fun SettingsScreen(
                             )
                         }
 
-                        when (ocrAsrTab) {
-                            OcrAsrTab.OCR -> {
-                                item(key = "ocr_heading", contentType = "heading") {
-                                    SectionHeading(
-                                        text = "OCR Engine",
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
-
-                                item(key = "ocr_models_card", contentType = "ocr_models") {
-                                    OcrEngineTabSection(
-                                        models = uiState.ocrModels,
-                                        selectedModelId = uiState.selectedOcrModelId,
-                                        downloadedModelIds = uiState.downloadedModelIds,
-                                        deviceRamGb = uiState.deviceRamGb,
-                                        downloadStateFlow = viewModel.downloadState,
-                                        onSelectModel = viewModel::selectOcrModel,
-                                        onDownloadModel = viewModel::downloadOcrModel,
-                                        onCancelDownload = viewModel::cancelDownload,
-                                        onDeleteModel = viewModel::deleteLocalModel
-                                    )
-                                }
-                            }
-
-                            OcrAsrTab.VOICE_ASR -> {
-                                item(key = "asr_info", contentType = "info_row") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        MindCoreIcon(
-                                            imageVector = MindCoreIcons.Info,
-                                            contentDescription = null,
-                                            tint = colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "TinyASR by Telegram · 75 local language variants",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colorScheme.onSurfaceVariant
-                                        )
+                        item(key = "ocr_asr_tab_content", contentType = "ocr_asr_page") {
+                            AnimatedContent(
+                                targetState = ocrAsrTab,
+                                transitionSpec = { ocrAsrTabTransition(reducedMotion) },
+                                label = "ocr_asr_tab_page",
+                                modifier = Modifier.fillMaxWidth()
+                            ) { tab ->
+                                when (tab) {
+                                    OcrAsrTab.OCR -> {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            SectionHeading(
+                                                text = "OCR Engine",
+                                                modifier = Modifier.padding(top = 4.dp)
+                                            )
+                                            OcrEngineTabSection(
+                                                models = uiState.ocrModels,
+                                                selectedModelId = uiState.selectedOcrModelId,
+                                                downloadedModelIds = uiState.downloadedModelIds,
+                                                deviceRamGb = uiState.deviceRamGb,
+                                                downloadStateFlow = viewModel.downloadState,
+                                                onSelectModel = viewModel::selectOcrModel,
+                                                onDownloadModel = viewModel::downloadOcrModel,
+                                                onCancelDownload = viewModel::cancelDownload,
+                                                onDeleteModel = viewModel::deleteLocalModel
+                                            )
+                                        }
                                     }
-                                }
 
-                                item(key = "asr_search", contentType = "search_bar") {
-                                    SummarizerSearchField(
-                                        query = asrQuery,
-                                        onQueryChange = { asrQuery = it },
-                                        placeholder = "Search 75+ languages or packs…"
-                                    )
-                                }
+                                    OcrAsrTab.VOICE_ASR -> {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                MindCoreIcon(
+                                                    imageVector = MindCoreIcons.Info,
+                                                    contentDescription = null,
+                                                    tint = colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "TinyASR by Telegram · 75 local language variants",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colorScheme.onSurfaceVariant
+                                                )
+                                            }
 
-                                item(key = "asr_content", contentType = "asr_models") {
-                                    VoiceAsrTabSection(
-                                        models = uiState.asrModels,
-                                        query = asrQuery,
-                                        selectedModelId = uiState.selectedAsrModelId,
-                                        selectedLanguageCode = uiState.selectedAsrLanguageCode,
-                                        selectedLanguageLabel = uiState.selectedAsrLanguageLabel,
-                                        downloadedModelIds = uiState.downloadedModelIds,
-                                        downloadStateFlow = viewModel.downloadState,
-                                        onSelectModelAndLanguage = viewModel::selectAsrModelAndLanguage,
-                                        onDownloadModel = viewModel::downloadAsrModel,
-                                        onCancelDownload = viewModel::cancelDownload,
-                                        onDeleteModel = viewModel::deleteLocalModel
-                                    )
+                                            SummarizerSearchField(
+                                                query = asrQuery,
+                                                onQueryChange = { asrQuery = it },
+                                                placeholder = "Search 75+ languages or packs…"
+                                            )
+
+                                            VoiceAsrTabSection(
+                                                models = uiState.asrModels,
+                                                query = asrQuery,
+                                                selectedModelId = uiState.selectedAsrModelId,
+                                                selectedLanguageCode = uiState.selectedAsrLanguageCode,
+                                                selectedLanguageLabel = uiState.selectedAsrLanguageLabel,
+                                                downloadedModelIds = uiState.downloadedModelIds,
+                                                downloadStateFlow = viewModel.downloadState,
+                                                onSelectModelAndLanguage = viewModel::selectAsrModelAndLanguage,
+                                                onDownloadModel = viewModel::downloadAsrModel,
+                                                onCancelDownload = viewModel::cancelDownload,
+                                                onDeleteModel = viewModel::deleteLocalModel
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1021,97 +1137,99 @@ fun SettingsScreen(
                     }
 
                     SettingsSubPage.Categories -> Unit
-                }
-            }
+                        }
+                    }
 
-            // Solid status-bar background strip so scrolled content never bleeds behind system icons
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(statusBarTop)
-                    .background(colorScheme.surface)
-                    .align(Alignment.TopCenter)
-            )
+                    // Solid status-bar background strip so scrolled content never bleeds behind system icons
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(statusBarTop)
+                            .background(colorScheme.surface)
+                            .align(Alignment.TopCenter)
+                    )
 
-            // Anchored Hide-on-Scroll Top App Bar
-            MindCoreTopAppBar(
-                title = if (usesPageHeader) "" else currentPage.title,
-                visible = hideOnScrollState.visible,
-                navigationIcon = {
-                    if (currentPage == SettingsSubPage.Root) {
-                        Box(
-                            modifier = Modifier.size(48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = colorScheme.surfaceContainerHigh,
-                                contentColor = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
+                    // Anchored Hide-on-Scroll Top App Bar
+                    MindCoreTopAppBar(
+                        title = if (page.usesPageHeader) "" else page.title,
+                        visible = hideOnScrollState.visible,
+                        navigationIcon = {
+                            if (page == SettingsSubPage.Root) {
+                                Box(
+                                    modifier = Modifier.size(48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = colorScheme.surfaceContainerHigh,
+                                        contentColor = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            MindCoreIcon(
+                                                imageVector = MindCoreIcons.Settings,
+                                                contentDescription = "Settings",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                IconButton(onClick = navigateBack) {
                                     MindCoreIcon(
-                                        imageVector = MindCoreIcons.Settings,
-                                        contentDescription = "Settings",
-                                        modifier = Modifier.size(20.dp)
+                                        imageVector = MindCoreIcons.ArrowBack,
+                                        contentDescription = "Back"
                                     )
                                 }
                             }
-                        }
-                    } else {
-                        IconButton(onClick = navigateBack) {
-                            MindCoreIcon(
-                                imageVector = MindCoreIcons.ArrowBack,
-                                contentDescription = "Back"
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (currentPage == SettingsSubPage.SummarizerLlm) {
-                        val ramLabel = if (uiState.deviceRamGb > 0.0) {
-                            String.format(Locale.US, "%.1f GB RAM", uiState.deviceRamGb)
-                        } else {
-                            "RAM"
-                        }
-                        Surface(
-                            shape = MindCoreShapeTokens.Pill,
-                            color = colorScheme.secondaryContainer,
-                            contentColor = colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            Text(
-                                text = ramLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            LaunchedEffect(statusMessage) {
-                val msg = statusMessage ?: return@LaunchedEffect
-                snackbarHostState.showSnackbar(
-                    message = msg,
-                    duration = SnackbarDuration.Short
-                )
-                statusMessage = null
-            }
-            MindCoreSnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(
-                        horizontal = 16.dp,
-                        vertical = bottomBarInsetPadding + navBarBottom + 16.dp
+                        },
+                        actions = {
+                            if (page == SettingsSubPage.SummarizerLlm) {
+                                val ramLabel = if (uiState.deviceRamGb > 0.0) {
+                                    String.format(Locale.US, "%.1f GB RAM", uiState.deviceRamGb)
+                                } else {
+                                    "RAM"
+                                }
+                                Surface(
+                                    shape = MindCoreShapeTokens.Pill,
+                                    color = colorScheme.secondaryContainer,
+                                    contentColor = colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                ) {
+                                    Text(
+                                        text = ramLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.TopCenter)
                     )
-            )
+                }
+            }
         }
+
+        LaunchedEffect(statusMessage) {
+            val msg = statusMessage ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+            statusMessage = null
+        }
+        MindCoreSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = bottomBarInsetPadding + navBarBottom + 16.dp
+                )
+        )
     }
 
     if (showCloudModelPicker) {
@@ -1141,6 +1259,13 @@ fun SettingsScreen(
                 statusMessage = context.getString(R.string.app_icon_updated_toast, variant.title)
             },
             onDismissRequest = { showAppIconPicker = false }
+        )
+    }
+
+    if (showExportDialog) {
+        ExportDialog(
+            onDismiss = { showExportDialog = false },
+            onResultMessage = { message -> statusMessage = message }
         )
     }
 
@@ -1210,6 +1335,7 @@ private fun ThemeModeSegmentedPill(
     onThemeModeSelected: (UiThemeMode) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotionEnabled()
     val options = listOf(
         UiThemeMode.LIGHT to "Light",
         UiThemeMode.DARK to "Dark",
@@ -1220,7 +1346,7 @@ private fun ThemeModeSegmentedPill(
             .fillMaxWidth()
             .height(52.dp),
         shape = MindCoreShapeTokens.Pill,
-        color = colorScheme.surfaceContainerLow,
+        color = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface,
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
@@ -1236,12 +1362,12 @@ private fun ThemeModeSegmentedPill(
                 val segmentInteraction = remember(mode) { MutableInteractionSource() }
                 val segmentColor by animateColorAsState(
                     targetValue = if (selected) colorScheme.surfaceContainerHighest else Color.Transparent,
-                    animationSpec = tween(durationMillis = 180),
+                    animationSpec = tween(durationMillis = MindCoreMotionTokens.motionMs(reducedMotion, 180)),
                     label = "theme_segment_color"
                 )
                 val contentColor by animateColorAsState(
                     targetValue = if (selected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                    animationSpec = tween(durationMillis = 180),
+                    animationSpec = tween(durationMillis = MindCoreMotionTokens.motionMs(reducedMotion, 180)),
                     label = "theme_segment_content"
                 )
                 Row(
@@ -1299,7 +1425,7 @@ private fun AppearanceColorsSection(
     ) {
         SectionHeading(text = "Colors")
         SettingsSectionContainer(
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = colorScheme.surfaceContainer,
             contentColor = colorScheme.onSurface
         ) {
             SettingsSwitchRow(
@@ -1342,7 +1468,7 @@ private fun AppearanceCollectionsSection(
     ) {
         SectionHeading(text = "Collections")
         SettingsSectionContainer(
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = colorScheme.surfaceContainer,
             contentColor = colorScheme.onSurface
         ) {
             SettingsSwitchRow(
@@ -1367,7 +1493,7 @@ private fun AppIconSectionCard(
     val previewShape = RoundedCornerShape(12.dp)
 
     SettingsSectionContainer(
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         Row(
@@ -1447,7 +1573,7 @@ private fun AppIconPickerSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         shape = MindCoreShapeTokens.SectionContainer,
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         Column(
@@ -1507,6 +1633,7 @@ private fun AppIconOptionTile(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotionEnabled()
     val interactionSource = remember { MutableInteractionSource() }
     val cardShape = RoundedCornerShape(22.dp)
     val iconShape = RoundedCornerShape(20.dp)
@@ -1517,7 +1644,7 @@ private fun AppIconOptionTile(
         } else {
             colorScheme.surfaceContainer
         },
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = MindCoreMotionTokens.motionMs(reducedMotion, 180)),
         label = "app_icon_tile_bg"
     )
     val borderColor by animateColorAsState(
@@ -1526,7 +1653,7 @@ private fun AppIconOptionTile(
         } else {
             colorScheme.outlineVariant.copy(alpha = 0.55f)
         },
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = MindCoreMotionTokens.motionMs(reducedMotion, 180)),
         label = "app_icon_tile_border"
     )
 
@@ -1689,7 +1816,7 @@ private fun AiOverviewCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MindCoreShapeTokens.SectionContainer,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -1799,6 +1926,7 @@ private fun OnDeviceStackOverviewCard(
     onEngineStorageClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotionEnabled()
     val loadedModelId by loadedModelIdFlow.collectAsState()
     val isModelLoading by isModelLoadingFlow.collectAsState()
     val isLoaded = !loadedModelId.isNullOrBlank() && loadedModelId == selectedLlm.id
@@ -1836,7 +1964,7 @@ private fun OnDeviceStackOverviewCard(
                 ) {
                     val toggleBg by animateColorAsState(
                         targetValue = if (isLoaded) colorScheme.tertiaryContainer else colorScheme.primary,
-                        animationSpec = tween(durationMillis = 180),
+                        animationSpec = tween(durationMillis = MindCoreMotionTokens.motionMs(reducedMotion, 180)),
                         label = "llm_quick_load_bg"
                     )
                     val toggleFg = if (isLoaded) {
@@ -2005,6 +2133,7 @@ private fun CloudProviderConfigSection(
     fieldShape: Shape
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotionEnabled()
     var customSelected by remember { mutableStateOf(false) }
 
     val activePreset = remember(endpointName, baseUrl, customSelected) {
@@ -2075,7 +2204,7 @@ private fun CloudProviderConfigSection(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MindCoreShapeTokens.SectionContainer,
-            color = colorScheme.surfaceContainerLow,
+            color = colorScheme.surfaceContainer,
             contentColor = colorScheme.onSurface
         ) {
             Column(
@@ -2086,8 +2215,16 @@ private fun CloudProviderConfigSection(
             ) {
                 AnimatedVisibility(
                     visible = activePreset == CloudProviderPreset.CUSTOM,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn() + expandVertically()
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut() + shrinkVertically()
+                    }
                 ) {
                     OutlinedTextField(
                         value = endpointName,
@@ -2374,7 +2511,7 @@ private fun HuggingFaceTokenCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MindCoreShapeTokens.Card,
-        color = colorScheme.surfaceContainerLow,
+        color = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         Column(
@@ -2566,7 +2703,7 @@ private fun SummarizerModelsListSection(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MindCoreShapeTokens.Card,
-                    color = colorScheme.surfaceContainerLow,
+                    color = colorScheme.surfaceContainer,
                     contentColor = colorScheme.onSurface
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -2841,6 +2978,10 @@ private fun OcrAsrSegmentedTabs(
     onTabSelected: (OcrAsrTab) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val tabs = remember { OcrAsrTab.entries }
+    val selectedIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
+    val reducedMotion = rememberReducedMotionEnabled()
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -2849,62 +2990,129 @@ private fun OcrAsrSegmentedTabs(
         color = colorScheme.secondaryContainer.copy(alpha = 0.6f),
         contentColor = colorScheme.onSecondaryContainer
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(4.dp)
         ) {
-            OcrAsrTab.entries.forEach { tab ->
-                val selected = activeTab == tab
-                val bg by animateColorAsState(
-                    targetValue = if (selected) colorScheme.primary else Color.Transparent,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "ocr_asr_tab_bg"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "ocr_asr_tab_fg"
-                )
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(MindCoreShapeTokens.Pill)
-                        .background(bg)
-                        .selectable(
-                            selected = selected,
-                            role = Role.Tab,
-                            onClick = { onTabSelected(tab) }
+            val segmentWidth = maxWidth / tabs.size
+            val targetOffsetX = segmentWidth * selectedIndex
+            val indicatorOffsetX by animateDpAsState(
+                targetValue = targetOffsetX,
+                animationSpec = if (reducedMotion) {
+                    tween(durationMillis = 0)
+                } else {
+                    MindCoreMotionTokens.BouncyPill
+                },
+                label = "ocr_asr_tab_indicator_offset"
+            )
+            val isSliding = abs((indicatorOffsetX - targetOffsetX).value) > 1.5f
+            val indicatorScaleX by animateFloatAsState(
+                targetValue = if (isSliding && !reducedMotion) 1.12f else 1f,
+                animationSpec = if (reducedMotion) {
+                    tween(durationMillis = 0)
+                } else {
+                    MindCoreMotionTokens.expressiveBounceFloat()
+                },
+                label = "ocr_asr_tab_indicator_stretch"
+            )
+
+            // Single continuous sliding pill indicator with M3 Expressive spring physics.
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffsetX)
+                    .size(width = segmentWidth, height = maxHeight)
+                    .graphicsLayer { scaleX = indicatorScaleX }
+                    .clip(MindCoreShapeTokens.Pill)
+                    .background(colorScheme.primary)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = activeTab == tab
+                    val interactionSource = remember(tab) { MutableInteractionSource() }
+                    val fg by animateColorAsState(
+                        targetValue = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
+                        animationSpec = tween(
+                            durationMillis = MindCoreMotionTokens.motionMs(
+                                reducedMotion,
+                                MindCoreMotionTokens.FadeDurationMs
+                            )
                         ),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (selected) {
-                        MindCoreIcon(
-                            imageVector = MindCoreIcons.Check,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        label = "ocr_asr_tab_fg_${tab.name}"
+                    )
+                    val contentScale by animateFloatAsState(
+                        targetValue = if (selected && !reducedMotion) 1.06f else 1f,
+                        animationSpec = if (reducedMotion) {
+                            tween(durationMillis = 0)
+                        } else {
+                            MindCoreMotionTokens.expressiveBounceFloat()
+                        },
+                        label = "ocr_asr_tab_scale_${tab.name}"
+                    )
+                    val checkDuration = MindCoreMotionTokens.motionMs(reducedMotion, 160)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(MindCoreShapeTokens.Pill)
+                            .expressivePressScale(interactionSource, pressedScale = 0.94f)
+                            .selectable(
+                                selected = selected,
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = true),
+                                role = Role.Tab,
+                                onClick = { onTabSelected(tab) }
+                            ),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = contentScale
+                                scaleY = contentScale
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AnimatedVisibility(
+                                visible = selected,
+                                enter = fadeIn(tween(checkDuration)) +
+                                    expandHorizontally(tween(checkDuration)),
+                                exit = fadeOut(tween(checkDuration)) +
+                                    shrinkHorizontally(tween(checkDuration))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    MindCoreIcon(
+                                        imageVector = MindCoreIcons.Check,
+                                        contentDescription = null,
+                                        tint = fg,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                            }
+                            MindCoreIcon(
+                                imageVector = if (tab == OcrAsrTab.OCR) MindCoreIcons.Image else MindCoreIcons.Mic,
+                                contentDescription = null,
+                                tint = fg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = fg,
+                                maxLines = 1
+                            )
+                        }
                     }
-                    MindCoreIcon(
-                        imageVector = if (tab == OcrAsrTab.OCR) MindCoreIcons.Image else MindCoreIcons.Mic,
-                        contentDescription = null,
-                        tint = fg,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = fg,
-                        maxLines = 1
-                    )
                 }
             }
         }
@@ -2932,7 +3140,7 @@ private fun OcrEngineTabSection(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MindCoreShapeTokens.Card,
-            color = colorScheme.surfaceContainerLow,
+            color = colorScheme.surfaceContainer,
             contentColor = colorScheme.onSurface
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -3341,7 +3549,7 @@ private fun VoiceAsrTabSection(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MindCoreShapeTokens.Card,
-                color = colorScheme.surfaceContainerLow,
+                color = colorScheme.surfaceContainer,
                 contentColor = colorScheme.onSurface
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -3612,7 +3820,7 @@ private fun ComputeEngineCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MindCoreShapeTokens.SectionContainer,
-        color = colorScheme.surfaceContainerLow,
+        color = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         Column(
@@ -3724,7 +3932,7 @@ private fun ModelsStorageCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MindCoreShapeTokens.SectionContainer,
-        color = colorScheme.surfaceContainerLow,
+        color = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         Column(
@@ -3906,8 +4114,9 @@ private fun GreetingSectionCard(
     fieldShape: Shape
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotionEnabled()
     SettingsSectionContainer(
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         SettingsSwitchRow(
@@ -3921,8 +4130,8 @@ private fun GreetingSectionCard(
 
         AnimatedVisibility(
             visible = greetingEnabled,
-            enter = if (animateToggle) fadeIn() + expandVertically() else EnterTransition.None,
-            exit = if (animateToggle) fadeOut() + shrinkVertically() else ExitTransition.None
+            enter = if (animateToggle && !reducedMotion) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animateToggle && !reducedMotion) fadeOut() + shrinkVertically() else ExitTransition.None
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SettingsCardDivider()
@@ -3962,7 +4171,7 @@ private fun AlarmsSectionCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     SettingsSectionContainer(
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         SettingsActionRow(
@@ -4018,7 +4227,7 @@ private fun SecuritySectionCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     SettingsSectionContainer(
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurface
     ) {
         SettingsSwitchRow(

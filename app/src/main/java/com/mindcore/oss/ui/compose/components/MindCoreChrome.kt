@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -190,7 +192,7 @@ fun MindCoreTopAppBar(
 }
 
 /**
- * MindCore bottom navigation bar: 80.dp tall on surfaceContainer, edge-to-edge with bottom
+ * MindCore bottom navigation bar: 80.dp tall on surfaceContainerHigh, edge-to-edge with bottom
  * system inset padding, 64x32.dp secondaryContainer active pill indicator, 4 destinations.
  * Supports 200ms hide-on-scroll (instant when reduced motion enabled).
  */
@@ -221,7 +223,7 @@ fun MindCoreNavigationBar(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 3.dp
         ) {
@@ -420,6 +422,7 @@ fun MindCoreSearchBar(
     modifier: Modifier = Modifier,
     placeholder: String = "Search memories...",
     onSearch: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     Surface(
@@ -468,7 +471,15 @@ fun MindCoreSearchBar(
                     keyboardActions = KeyboardActions(
                         onSearch = { onSearch?.invoke() }
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (focusRequester != null) {
+                                Modifier.focusRequester(focusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
             }
             if (query.isNotEmpty()) {

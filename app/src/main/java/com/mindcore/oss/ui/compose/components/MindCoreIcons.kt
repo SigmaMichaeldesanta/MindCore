@@ -3,6 +3,7 @@ package com.mindcore.oss.ui.compose.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -120,6 +123,7 @@ object MindCoreIcons {
     val Check: ImageVector = Icons.Rounded.Check
     val Share: ImageVector = Icons.Rounded.Share
     val Delete: ImageVector = Icons.Rounded.Delete
+    val DragHandle: ImageVector = Icons.Rounded.DragHandle
     val ChevronRight: ImageVector = Icons.Rounded.ChevronRight
     val Info: ImageVector = Icons.Rounded.Info
     val Warning: ImageVector = Icons.Rounded.Warning
@@ -150,6 +154,8 @@ object MindCoreIcons {
     val LightMode: ImageVector = Icons.Rounded.LightMode
     val Palette: ImageVector = Icons.Rounded.Palette
     val TaskAlt: ImageVector = Icons.Rounded.TaskAlt
+    val Assignment: ImageVector = Icons.AutoMirrored.Rounded.Assignment
+    val Notifications: ImageVector = Icons.Rounded.Notifications
     val Edit: ImageVector = Icons.Rounded.Edit
     val ExpandMore: ImageVector = Icons.Rounded.ExpandMore
     val MoreVert: ImageVector = Icons.Rounded.MoreVert

@@ -121,6 +121,7 @@ import com.mindcore.oss.ui.compose.components.categoryIconForKey
 import com.mindcore.oss.ui.compose.components.expressivePressScale
 import com.mindcore.oss.ui.compose.theme.MindCoreMotionTokens
 import com.mindcore.oss.ui.compose.theme.MindCoreShapeTokens
+import com.mindcore.oss.ui.compose.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -153,6 +154,7 @@ fun ManageCategoriesScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<CustomCategoryItem?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showEditFilterBar by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     suspend fun reloadCategories() {
@@ -179,6 +181,17 @@ fun ManageCategoriesScreen(
 
     DisposableEffect(Unit) {
         onDispose { onSelectionModeChanged(false) }
+    }
+
+    if (showEditFilterBar) {
+        EditFilterBarScreen(
+            onClose = {
+                showEditFilterBar = false
+                scope.launch { reloadCategories() }
+            },
+            modifier = modifier
+        )
+        return
     }
 
     val filteredCustom by remember(customItems, searchQuery) {
@@ -319,10 +332,26 @@ fun ManageCategoriesScreen(
                     key = "categories_add_bar",
                     contentType = "add_bar"
                 ) {
-                    AddNewCategoryBar(
+                    CategoryActionBar(
+                        label = "Add New Category",
+                        icon = MindCoreIcons.Add,
                         onClick = {
                             editingItem = null
                             showAddDialog = true
+                        }
+                    )
+                }
+
+                item(
+                    key = "categories_edit_filter_bar",
+                    contentType = "edit_filter_bar"
+                ) {
+                    CategoryActionBar(
+                        label = "Edit Filter Bar",
+                        icon = MindCoreIcons.Tune,
+                        onClick = {
+                            exitSelectionMode()
+                            showEditFilterBar = true
                         }
                     )
                 }
@@ -597,7 +626,9 @@ fun ManageCategoriesScreen(
 }
 
 @Composable
-private fun AddNewCategoryBar(
+private fun CategoryActionBar(
+    label: String,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -631,14 +662,14 @@ private fun AddNewCategoryBar(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     MindCoreIcon(
-                        imageVector = MindCoreIcons.Add,
+                        imageVector = icon,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
             Text(
-                text = "Add New Category",
+                text = label,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
@@ -663,14 +694,17 @@ private fun CustomCategoryRow(
     modifier: Modifier = Modifier
 ) {
     var isHolding by remember { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotionEnabled()
     val scale by animateFloatAsState(
-        targetValue = if (isHolding) 0.965f else 1f,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (isHolding && !reducedMotion) 0.965f else 1f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120),
         label = "cat_hold_scale"
     )
     val borderColor by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = tween(durationMillis = MindCoreMotionTokens.FadeDurationMs),
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MindCoreMotionTokens.FadeDurationMs
+        ),
         label = "cat_border_color"
     )
 
@@ -705,7 +739,7 @@ private fun CustomCategoryRow(
         color = if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            MaterialTheme.colorScheme.surfaceContainer
         },
         border = if (isSelected) BorderStroke(2.dp, borderColor) else null
     ) {

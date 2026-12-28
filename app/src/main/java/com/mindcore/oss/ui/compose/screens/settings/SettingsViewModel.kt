@@ -59,6 +59,7 @@ data class SettingsUiState(
     val dynamicThemeAvailable: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
     val dynamicThemeEnabled: Boolean = false,
     val oledBlackEnabled: Boolean = false,
+    val reduceMotionEnabled: Boolean = false,
     val autoGroupCollections: Boolean = true,
     val cloudAiEnabled: Boolean = false,
     val endpointName: String = "",
@@ -254,6 +255,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val savedTheme = UiThemeMode.fromThemeMode(ThemePreferences.getThemeMode(appContext))
         val dynamicEnabled = dynamicAvailable && ThemePreferences.isMaterialYouEnabled(appContext)
         val oledBlackEnabled = ThemePreferences.isOledBlackEnabled(appContext)
+        val reduceMotionEnabled = ThemePreferences.isReduceMotionEnabled(appContext)
         val autoGroup = configPrefs.getBoolean(SettingsUiState.KEY_AUTO_GROUP_COLLECTIONS, true)
         val holdSensitive = configPrefs.getBoolean(SettingsUiState.KEY_HOLD_SENSITIVE_MIRROR, true)
         val endpointName = aiSettingsStore.getEndpointName()
@@ -278,6 +280,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             dynamicThemeAvailable = dynamicAvailable,
             dynamicThemeEnabled = dynamicEnabled,
             oledBlackEnabled = oledBlackEnabled,
+            reduceMotionEnabled = reduceMotionEnabled,
             autoGroupCollections = autoGroup,
             cloudAiEnabled = localPrefs.isCloudAiEnabled(),
             endpointName = endpointName,
@@ -557,6 +560,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setOledBlackEnabled(enabled: Boolean) {
         ThemePreferences.setOledBlackEnabled(appContext, enabled)
         _uiState.update { it.copy(oledBlackEnabled = enabled) }
+    }
+
+    fun setReduceMotionEnabled(enabled: Boolean) {
+        ThemePreferences.setReduceMotionEnabled(appContext, enabled)
+        _uiState.update { it.copy(reduceMotionEnabled = enabled) }
     }
 
     fun setAutoGroupCollections(enabled: Boolean) {
@@ -891,6 +899,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val dynamicEnabled = dynamicAvailable && ThemePreferences.isMaterialYouEnabled(appContext)
             val oledBlackEnabled = ThemePreferences.isOledBlackEnabled(appContext)
+            val reduceMotionEnabled = ThemePreferences.isReduceMotionEnabled(appContext)
             val autoGroup = configPrefs.getBoolean(SettingsUiState.KEY_AUTO_GROUP_COLLECTIONS, true)
             val holdSensitive = aiSettingsStore.isHoldSensitiveScreenshots()
             configPrefs.edit()
@@ -929,6 +938,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     current.dynamicThemeAvailable == dynamicAvailable &&
                     current.dynamicThemeEnabled == dynamicEnabled &&
                     current.oledBlackEnabled == oledBlackEnabled &&
+                    current.reduceMotionEnabled == reduceMotionEnabled &&
                     current.autoGroupCollections == autoGroup &&
                     current.cloudAiEnabled == cloudEnabled &&
                     current.localAiEnabled == localEnabled &&
@@ -959,6 +969,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         dynamicThemeAvailable = dynamicAvailable,
                         dynamicThemeEnabled = dynamicEnabled,
                         oledBlackEnabled = oledBlackEnabled,
+                        reduceMotionEnabled = reduceMotionEnabled,
                         autoGroupCollections = autoGroup,
                         cloudAiEnabled = cloudEnabled,
                         localAiEnabled = localEnabled,

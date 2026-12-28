@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mindcore.oss.settings.ThemePreferences
+import com.mindcore.oss.ui.compose.components.ClearFocusOnImeHidden
 import com.mindcore.oss.ui.compose.components.MindCoreNavigationBar
 import com.mindcore.oss.ui.compose.components.rememberHideOnScrollState
 import com.mindcore.oss.ui.compose.navigation.MindCoreDestination
@@ -57,15 +58,19 @@ import com.mindcore.oss.ui.compose.screens.home.HomeScreen
 import com.mindcore.oss.ui.compose.screens.home.HomeViewModel
 import com.mindcore.oss.ui.compose.screens.reminders.RemindersScreen
 import com.mindcore.oss.ui.compose.screens.reminders.RemindersViewModel
+import com.mindcore.oss.ui.compose.screens.reminders.ReminderTab
 import com.mindcore.oss.ui.compose.screens.search.SearchScreen
 import com.mindcore.oss.ui.compose.screens.settings.SettingsScreen
+import com.mindcore.oss.ui.compose.screens.tasks.TasksScreen
 import com.mindcore.oss.ui.compose.theme.MindCoreTheme
+import com.mindcore.oss.ui.compose.theme.mindCoreBouncySlideTransition
 import com.mindcore.oss.ui.compose.theme.rememberReducedMotionEnabled
 
 private sealed interface MindCoreRoute {
     data object TopLevel : MindCoreRoute
     data object Search : MindCoreRoute
     data object Conversation : MindCoreRoute
+    data object Tasks : MindCoreRoute
     data class MemoryDetail(
         val memoryId: String,
         val isNewlyAnalyzed: Boolean = false
@@ -128,6 +133,7 @@ fun MindCoreApp(
         dynamicThemeEnabled = dynamicThemeEnabled,
         oledBlackEnabled = oledBlackEnabled
     ) {
+        ClearFocusOnImeHidden()
         val reducedMotion = rememberReducedMotionEnabled()
 
         var currentDestination by rememberSaveable {
@@ -164,6 +170,8 @@ fun MindCoreApp(
         val remindersViewModel: RemindersViewModel = viewModel()
         val collectionsViewModel: CollectionsViewModel = viewModel()
         val homeListState: LazyListState = rememberLazyListState()
+        // Owned here so switching tabs never replays the home summary tile spin once finished.
+        var homeSummaryRotationCompleted by rememberSaveable { mutableStateOf(false) }
 
         var previousRoute by remember { mutableStateOf<MindCoreRoute?>(null) }
         LaunchedEffect(currentRoute) {
@@ -196,7 +204,8 @@ fun MindCoreApp(
                 detailHideOnScrollState.show()
                 val parent = when (val cur = currentRoute) {
                     is MindCoreRoute.Search,
-                    is MindCoreRoute.Conversation -> cur
+                    is MindCoreRoute.Conversation,
+                    MindCoreRoute.Tasks -> cur
                     else -> MindCoreRoute.TopLevel
                 }
                 detailReturnRoute = parent
@@ -216,7 +225,8 @@ fun MindCoreApp(
                 }
                 is MindCoreRoute.MemoryDetail -> detailReturnRoute
                 is MindCoreRoute.Search,
-                is MindCoreRoute.Conversation -> MindCoreRoute.TopLevel
+                is MindCoreRoute.Conversation,
+                MindCoreRoute.Tasks -> MindCoreRoute.TopLevel
                 MindCoreRoute.TopLevel -> MindCoreRoute.TopLevel
             }
         }
@@ -236,64 +246,85 @@ fun MindCoreApp(
                     // drawn over a detail page, so the bottom navigation bar can't overlap
                     // an opening/closing card and the list keeps its exact scroll offset.
                     Box(modifier = Modifier.fillMaxSize()) {
-                        when (currentDestination) {
-                            MindCoreDestination.Memories -> {
-                                HomeScreen(
-                                    onOpenChat = { currentRoute = MindCoreRoute.Conversation },
-                                    onOpenSearch = { currentRoute = MindCoreRoute.Search },
-                                    onRecordVoiceMemo = onRecordVoiceMemo,
-                                    onUploadImage = onUploadImage,
-                                    onSeeAllReminders = {
-                                        isHomeSelectionMode = false
-                                        settingsHideOnScrollState.show()
-                                        currentDestination = MindCoreDestination.Reminders
-                                    },
-                                    onOpenMemory = navigateToMemory,
-                                    refreshTrigger = dataRefreshTrigger,
-                                    externalStatusMessage = externalStatusMessage,
-                                    onConsumeExternalStatus = onConsumeExternalStatus,
-                                    onSelectionModeChanged = { active ->
-                                        isHomeSelectionMode = active
-                                    },
-                                    hideOnScrollState = homeHideOnScrollState,
-                                    listState = homeListState,
-                                    viewModel = homeViewModel
+                        AnimatedContent(
+                            targetState = currentDestination,
+                            transitionSpec = {
+                                mindCoreBouncySlideTransition(
+                                    reducedMotion = reducedMotion,
+                                    direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                                 )
-                            }
+                            },
+                            label = "mindcore_main_tabs",
+                            modifier = Modifier.fillMaxSize()
+                        ) { destination ->
+                            when (destination) {
+                                MindCoreDestination.Memories -> {
+                                    HomeScreen(
+                                        onOpenChat = { currentRoute = MindCoreRoute.Conversation },
+                                        onOpenSearch = { currentRoute = MindCoreRoute.Search },
+                                        onRecordVoiceMemo = onRecordVoiceMemo,
+                                        onUploadImage = onUploadImage,
+                                        onSeeAllReminders = {
+                                            isHomeSelectionMode = false
+                                            settingsHideOnScrollState.show()
+                                            remindersViewModel.selectTab(ReminderTab.UPCOMING)
+                                            currentDestination = MindCoreDestination.Reminders
+                                        },
+                                        onOpenTasks = {
+                                            isHomeSelectionMode = false
+                                            currentRoute = MindCoreRoute.Tasks
+                                        },
+                                        onOpenMemory = navigateToMemory,
+                                        summaryRotationCompleted = homeSummaryRotationCompleted,
+                                        onSummaryRotationCompleted = {
+                                            homeSummaryRotationCompleted = true
+                                        },
+                                        refreshTrigger = dataRefreshTrigger,
+                                        externalStatusMessage = externalStatusMessage,
+                                        onConsumeExternalStatus = onConsumeExternalStatus,
+                                        onSelectionModeChanged = { active ->
+                                            isHomeSelectionMode = active
+                                        },
+                                        hideOnScrollState = homeHideOnScrollState,
+                                        listState = homeListState,
+                                        viewModel = homeViewModel
+                                    )
+                                }
 
-                            MindCoreDestination.Reminders -> {
-                                RemindersScreen(
-                                    onOpenMemory = navigateToMemory,
-                                    refreshTrigger = dataRefreshTrigger,
-                                    viewModel = remindersViewModel
-                                )
-                            }
+                                MindCoreDestination.Reminders -> {
+                                    RemindersScreen(
+                                        onOpenMemory = navigateToMemory,
+                                        refreshTrigger = dataRefreshTrigger,
+                                        viewModel = remindersViewModel
+                                    )
+                                }
 
-                            MindCoreDestination.Collections -> {
-                                CollectionsScreen(
-                                    onOpenMemory = navigateToMemory,
-                                    refreshTrigger = dataRefreshTrigger,
-                                    viewModel = collectionsViewModel
-                                )
-                            }
+                                MindCoreDestination.Collections -> {
+                                    CollectionsScreen(
+                                        onOpenMemory = navigateToMemory,
+                                        refreshTrigger = dataRefreshTrigger,
+                                        viewModel = collectionsViewModel
+                                    )
+                                }
 
-                            MindCoreDestination.Settings -> {
-                                SettingsScreen(
-                                    onThemeModeChanged = { newMode ->
-                                        themeMode = newMode
-                                    },
-                                    onDynamicThemeChanged = { enabled ->
-                                        dynamicThemeEnabled = enabled
-                                    },
-                                    onOledBlackChanged = { enabled ->
-                                        oledBlackEnabled = enabled
-                                    },
-                                    onOverlayVisibilityChanged = { visible ->
-                                        settingsOverlayVisible = visible
-                                    },
-                                    hideOnScrollState = settingsHideOnScrollState,
-                                    bottomBarInsetPadding = 80.dp
-                                )
+                                MindCoreDestination.Settings -> {
+                                    SettingsScreen(
+                                        onThemeModeChanged = { newMode ->
+                                            themeMode = newMode
+                                        },
+                                        onDynamicThemeChanged = { enabled ->
+                                            dynamicThemeEnabled = enabled
+                                        },
+                                        onOledBlackChanged = { enabled ->
+                                            oledBlackEnabled = enabled
+                                        },
+                                        onOverlayVisibilityChanged = { visible ->
+                                            settingsOverlayVisible = visible
+                                        },
+                                        hideOnScrollState = settingsHideOnScrollState,
+                                        bottomBarInsetPadding = 80.dp
+                                    )
+                                }
                             }
                         }
 
@@ -365,6 +396,15 @@ fun MindCoreApp(
                                             currentDestination = MindCoreDestination.Settings
                                             currentRoute = MindCoreRoute.TopLevel
                                         }
+                                    )
+                                }
+                            }
+
+                            MindCoreRoute.Tasks -> {
+                                RouteOverlay {
+                                    TasksScreen(
+                                        onBackClick = { currentRoute = MindCoreRoute.TopLevel },
+                                        onOpenMemory = navigateToMemory
                                     )
                                 }
                             }
@@ -474,9 +514,13 @@ private fun AnimatedContentTransitionScope<MindCoreRoute>.mindCoreRouteTransitio
     val targetIsDetail = target is MindCoreRoute.MemoryDetail
     val initialIsDetail = initial is MindCoreRoute.MemoryDetail
     val targetIsAuxiliaryPage =
-        target is MindCoreRoute.Search || target is MindCoreRoute.Conversation
+        target is MindCoreRoute.Search ||
+            target is MindCoreRoute.Conversation ||
+            target is MindCoreRoute.Tasks
     val initialIsAuxiliaryPage =
-        initial is MindCoreRoute.Search || initial is MindCoreRoute.Conversation
+        initial is MindCoreRoute.Search ||
+            initial is MindCoreRoute.Conversation ||
+            initial is MindCoreRoute.Tasks
 
     return when {
         // Detail opens over tabs / search / chat: slide up from the bottom.
