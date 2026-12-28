@@ -43,9 +43,10 @@ android {
 
     applicationVariants.all {
         if (buildType.name == "release") {
+            val arch = defaultConfig.ndk.abiFilters.firstOrNull() ?: "universal"
             outputs.all {
                 (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-                    "MindCore-arm64-v8a.apk"
+                    "MindCore-$arch-$versionName.apk"
             }
         }
     }
