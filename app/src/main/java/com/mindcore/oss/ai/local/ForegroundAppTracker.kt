@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,7 +26,50 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ForegroundAppTracker {
     private const val TAG = "ForegroundAppTracker"
+    private const val RULES_ASSET_PATH = "config/foreground_rules.json"
     private const val POST_GAME_COOLDOWN_MS = 10_000L
+
+    private data class ForegroundRules(
+        val transientSystemPackages: Set<String> = emptySet(),
+        val transientPrefixes: List<String> = emptyList(),
+        val knownGamePackagePrefixes: List<String> = emptyList(),
+        val heavyAppPackagePrefixes: List<String> = emptyList()
+    )
+
+    @Volatile
+    private var cachedRules: ForegroundRules? = null
+
+    private fun getRules(context: Context): ForegroundRules {
+        cachedRules?.let { return it }
+        return synchronized(this) {
+            cachedRules ?: loadRules(context.applicationContext).also { cachedRules = it }
+        }
+    }
+
+    private fun loadRules(context: Context): ForegroundRules {
+        return runCatching {
+            val raw = context.assets.open(RULES_ASSET_PATH).bufferedReader().use { it.readText() }
+            val json = JSONObject(raw)
+
+            fun readStrings(key: String): List<String> {
+                val arr = json.optJSONArray(key) ?: return emptyList()
+                return buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    }
+                }
+            }
+
+            ForegroundRules(
+                transientSystemPackages = readStrings("transientSystemPackages").toSet(),
+                transientPrefixes = readStrings("transientPrefixes").map { it.lowercase(Locale.US) },
+                knownGamePackagePrefixes = readStrings("knownGamePackagePrefixes").map { it.lowercase(Locale.US) },
+                heavyAppPackagePrefixes = readStrings("heavyAppPackagePrefixes").map { it.lowercase(Locale.US) }
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load $RULES_ASSET_PATH", err)
+        }.getOrDefault(ForegroundRules())
+    }
 
     private val gameClassificationCache = ConcurrentHashMap<String, Boolean>()
     private val appLabelCache = ConcurrentHashMap<String, String>()
@@ -39,73 +83,17 @@ object ForegroundAppTracker {
     @Volatile
     private var lastGameExitElapsedMs: Long = 0L
 
-    private val TRANSIENT_SYSTEM_PACKAGES = setOf(
-        "com.android.systemui",
-        "android",
-        "com.google.android.gms",
-        "com.google.android.permissioncontroller",
-        "com.android.permissioncontroller",
-        "com.miui.securitycenter",
-        "com.samsung.android.game.gametools"
-    )
-
-    private val TRANSIENT_PREFIXES = listOf(
-        "com.google.android.inputmethod",
-        "com.touchtype.swiftkey",
-        "com.samsung.android.honeyboard",
-        "com.gboard",
-        "com.sohu.inputmethod",
-        "com.baidu.input"
-    )
-
-    private val KNOWN_GAME_PACKAGE_PREFIXES = listOf(
-        "com.tencent.ig",                 // PUBG Mobile Global
-        "com.pubg.",                      // BGMI / PUBG KR / PUBG Lite / New State
-        "com.rekoo.pubgm",                // PUBG Mobile TW
-        "com.vng.pubgmobile",             // PUBG Mobile VN
-        "com.krafton.",                   // Krafton / BGMI / PUBG
-        "com.activision.callofduty",      // Call of Duty Mobile / Warzone
-        "com.garena.game.",               // Garena CODM / Delta Force / Free Fire
-        "com.proxima.dfm",                // Delta Force Mobile
-        "com.deltaforce.",                // Delta Force variants
-        "com.dts.freefire",               // Free Fire / Free Fire Max
-        "com.mihoyo.",                    // Genshin / Honkai
-        "com.hoyoverse.",                 // HoYoverse games
-        "com.cognosphere.",               // Genshin / HSR global
-        "com.supercell.",                 // Clash / Brawl Stars
-        "com.riotgames.",                 // Wild Rift / TFT / Valorant Mobile
-        "com.ea.game.",                   // EA Sports / Apex / FC Mobile
-        "com.ea.gp.",                     // EA Mobile
-        "com.epicgames.",                 // Fortnite / Epic
-        "com.roblox.",                    // Roblox
-        "com.mojang.",                    // Minecraft
-        "com.mobile.legends",             // MLBB
-        "com.netease.",                   // NetEase games
-        "com.gameloft.",                  // Asphalt / Gameloft
-        "com.rockstargames.",             // GTA
-        "com.kurogame.",                  // Wuthering Waves
-        "com.levelinfinite."              // Level Infinite titles
-    )
-
-    /**
-     * Optional list of heavy non-game app package prefixes (e.g., video editors, benchmarks,
-     * local AI apps) that should immediately preempt/unload background AI just like games.
-     * Example: "com.example.heavyapp"
-     */
-    private val HEAVY_APP_PACKAGE_PREFIXES: List<String> = listOf(
-        // Add heavy non-game package prefixes here
-    )
-
     fun onWindowStateChanged(context: Context, packageName: String?) {
         val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        if (isTransientOverlayPackage(pkg)) return
+        val appContext = context.applicationContext
+        val rules = getRules(appContext)
+        if (isTransientOverlayPackage(pkg, rules)) return
         if (pkg == currentForegroundPackage) return
 
-        val appContext = context.applicationContext
         val previousGame = currentGamePackage
         currentForegroundPackage = pkg
 
-        val isGame = isGamePackage(appContext, pkg)
+        val isGame = isGamePackage(appContext, pkg, rules)
         if (isGame) {
             currentGamePackage = pkg
             val label = resolveAppLabel(appContext, pkg)
@@ -152,23 +140,23 @@ object ForegroundAppTracker {
         return elapsed in 0L until POST_GAME_COOLDOWN_MS
     }
 
-    private fun isTransientOverlayPackage(pkg: String): Boolean {
-        if (pkg in TRANSIENT_SYSTEM_PACKAGES) return true
+    private fun isTransientOverlayPackage(pkg: String, rules: ForegroundRules): Boolean {
+        if (pkg in rules.transientSystemPackages) return true
         val lower = pkg.lowercase(Locale.US)
-        return TRANSIENT_PREFIXES.any { lower.startsWith(it) }
+        return rules.transientPrefixes.any { lower.startsWith(it) }
     }
 
     @Suppress("DEPRECATION")
-    private fun isGamePackage(context: Context, pkg: String): Boolean {
+    private fun isGamePackage(context: Context, pkg: String, rules: ForegroundRules): Boolean {
         if (pkg == context.packageName) return false
         gameClassificationCache[pkg]?.let { return it }
 
         val lower = pkg.lowercase(Locale.US)
-        if (HEAVY_APP_PACKAGE_PREFIXES.any { lower.startsWith(it.lowercase(Locale.US)) }) {
+        if (rules.heavyAppPackagePrefixes.any { lower.startsWith(it) }) {
             gameClassificationCache[pkg] = true
             return true
         }
-        if (KNOWN_GAME_PACKAGE_PREFIXES.any { lower.startsWith(it) }) {
+        if (rules.knownGamePackagePrefixes.any { lower.startsWith(it) }) {
             gameClassificationCache[pkg] = true
             return true
         }

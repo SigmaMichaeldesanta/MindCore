@@ -1,8 +1,11 @@
 package com.mindcore.oss.ocr
 
+import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.mindcore.oss.ai.ScreenshotCategory
+import com.mindcore.oss.settings.ThemePreferences
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -20,6 +23,211 @@ import java.util.regex.Pattern
 object TicketReminderExtractor {
 
     private const val TAG = "TicketReminderExtractor"
+    private const val PLACES_ASSET_PATH = "config/travel_places.json"
+    private const val KEYWORDS_ASSET_PATH = "config/ticket_keywords.json"
+
+    private data class TravelPlacesConfig(
+        val iataToCity: Map<String, String> = emptyMap(),
+        val cityToIata: Map<String, String> = emptyMap(),
+        val iataFalsePositives: Set<String> = emptySet(),
+        val knownCityNames: List<String> = emptyList()
+    )
+
+    private data class TicketKeywordsConfig(
+        val flightStrongKeywords: List<String> = emptyList(),
+        val eventTicketKeywords: List<String> = emptyList(),
+        val encyclopedicContextIndicators: List<String> = emptyList(),
+        val flightNumberRegex: Regex? = null,
+        val monthMap: Map<String, Int> = emptyMap(),
+        val departContextWords: List<String> = emptyList(),
+        val reminderContextWords: List<String> = emptyList(),
+        val reminderGlobalPhrases: List<String> = emptyList(),
+        val arrivalContextWords: List<String> = emptyList(),
+        val bookingContextWords: List<String> = emptyList()
+    )
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var cachedPlaces: TravelPlacesConfig? = null
+
+    @Volatile
+    private var cachedKeywords: TicketKeywordsConfig? = null
+
+    /**
+     * Stores the application context without reading or parsing any JSON asset at startup.
+     * Both [PLACES_ASSET_PATH] and [KEYWORDS_ASSET_PATH] load lazily on first extraction and
+     * stay cached in memory for subsequent background processing.
+     */
+    fun init(context: Context) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
+    }
+
+    private fun places(): TravelPlacesConfig {
+        cachedPlaces?.let { return it }
+        val ctx = appContext ?: return TravelPlacesConfig()
+        return synchronized(this) {
+            cachedPlaces ?: loadTravelPlaces(ctx).also { cachedPlaces = it }
+        }
+    }
+
+    private fun keywords(): TicketKeywordsConfig {
+        cachedKeywords?.let { return it }
+        val ctx = appContext ?: return TicketKeywordsConfig()
+        return synchronized(this) {
+            cachedKeywords ?: loadTicketKeywords(ctx).also { cachedKeywords = it }
+        }
+    }
+
+    private val IATA_TO_CITY: Map<String, String>
+        get() = places().iataToCity
+
+    private val IATA_FALSE_POSITIVES: Set<String>
+        get() = places().iataFalsePositives
+
+    private val KNOWN_CITY_NAMES: List<String>
+        get() = places().knownCityNames
+
+    private val CITY_TO_IATA: Map<String, String>
+        get() = places().cityToIata
+
+    private val FLIGHT_STRONG_KEYWORDS: List<String>
+        get() = keywords().flightStrongKeywords
+
+    private val EVENT_TICKET_KEYWORDS: List<String>
+        get() = keywords().eventTicketKeywords
+
+    private val ENCYCLOPEDIC_CONTEXT_INDICATORS: List<String>
+        get() = keywords().encyclopedicContextIndicators
+
+    private val FLIGHT_NUMBER_REGEX: Regex?
+        get() = keywords().flightNumberRegex
+
+    private val MONTH_MAP: Map<String, Int>
+        get() = keywords().monthMap
+
+    private val DEPART_CONTEXT_WORDS: List<String>
+        get() = keywords().departContextWords
+
+    private val REMINDER_CONTEXT_WORDS: List<String>
+        get() = keywords().reminderContextWords
+
+    private val REMINDER_GLOBAL_PHRASES: List<String>
+        get() = keywords().reminderGlobalPhrases
+
+    private val ARRIVAL_CONTEXT_WORDS: List<String>
+        get() = keywords().arrivalContextWords
+
+    private val BOOKING_CONTEXT_WORDS: List<String>
+        get() = keywords().bookingContextWords
+
+    private fun loadTicketKeywords(context: Context): TicketKeywordsConfig {
+        return runCatching {
+            val raw = context.assets.open(KEYWORDS_ASSET_PATH).bufferedReader().use { it.readText() }
+            val json = JSONObject(raw)
+
+            fun readStrings(key: String): List<String> {
+                val arr = json.optJSONArray(key) ?: return emptyList()
+                return buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotEmpty() }?.let(::add)
+                    }
+                }
+            }
+
+            val carrierCodes = readStrings("carrierCodes")
+                .map { Regex.escape(it.trim()) }
+                .filter { it.isNotEmpty() }
+            val flightRegex = if (carrierCodes.isNotEmpty()) {
+                Regex("""\b(${carrierCodes.joinToString("|")})\s?-?\s?(\d{2,4})\b""")
+            } else {
+                null
+            }
+
+            val months = buildMap<String, Int> {
+                val obj = json.optJSONObject("monthMap") ?: return@buildMap
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next().trim().lowercase(Locale.US)
+                    val idx = obj.optInt(key, -1)
+                    if (key.isNotEmpty() && idx in 0..11) put(key, idx)
+                }
+            }
+
+            TicketKeywordsConfig(
+                flightStrongKeywords = readStrings("flightStrongKeywords"),
+                eventTicketKeywords = readStrings("eventTicketKeywords"),
+                encyclopedicContextIndicators = readStrings("encyclopedicContextIndicators"),
+                flightNumberRegex = flightRegex,
+                monthMap = months,
+                departContextWords = readStrings("departContextWords"),
+                reminderContextWords = readStrings("reminderContextWords"),
+                reminderGlobalPhrases = readStrings("reminderGlobalPhrases"),
+                arrivalContextWords = readStrings("arrivalContextWords"),
+                bookingContextWords = readStrings("bookingContextWords")
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load $KEYWORDS_ASSET_PATH", err)
+        }.getOrDefault(TicketKeywordsConfig())
+    }
+
+    private fun loadTravelPlaces(context: Context): TravelPlacesConfig {
+        return runCatching {
+            val raw = context.assets.open(PLACES_ASSET_PATH).bufferedReader().use { it.readText() }
+            val json = JSONObject(raw)
+
+            val iataMap = buildMap<String, String> {
+                val obj = json.optJSONObject("iataToCity") ?: return@buildMap
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val code = keys.next().trim().uppercase(Locale.US)
+                    val city = obj.optString(code).trim()
+                    if (code.isNotEmpty() && city.isNotEmpty()) put(code, city)
+                }
+            }
+
+            val cityToIata = buildMap<String, String> {
+                for ((code, city) in iataMap) {
+                    putIfAbsent(city.lowercase(Locale.US), code)
+                }
+                val aliases = json.optJSONObject("cityAliases")
+                if (aliases != null) {
+                    val keys = aliases.keys()
+                    while (keys.hasNext()) {
+                        val alias = keys.next().trim().lowercase(Locale.US)
+                        val code = aliases.optString(alias).trim().uppercase(Locale.US)
+                        if (alias.isNotEmpty() && code.isNotEmpty()) put(alias, code)
+                    }
+                }
+            }
+
+            val falsePositives = buildSet<String> {
+                val arr = json.optJSONArray("iataFalsePositives") ?: return@buildSet
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).trim().uppercase(Locale.US).takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+
+            val cities = buildList<String> {
+                val arr = json.optJSONArray("knownCityNames") ?: return@buildList
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+
+            TravelPlacesConfig(
+                iataToCity = iataMap,
+                cityToIata = cityToIata,
+                iataFalsePositives = falsePositives,
+                knownCityNames = cities
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load $PLACES_ASSET_PATH", err)
+        }.getOrDefault(TravelPlacesConfig())
+    }
 
     @Immutable
     data class TicketDetails(
@@ -49,24 +257,6 @@ object TicketReminderExtractor {
             get() = isTicketOrEvent || !detectedDatetime.isNullOrBlank() || !reminderSnippet.isNullOrBlank()
     }
 
-    private val FLIGHT_STRONG_KEYWORDS = listOf(
-        "boarding pass", "flight", "pnr", "e-ticket", "eticket", "airlines", "airways",
-        "airline", "air india", "indigo", "spicejet", "vistara", "akasa", "air canada",
-        "lufthansa", "emirates", "qatar airways", "etihad", "british airways", "klm",
-        "air france", "delta", "united airlines", "booking reference", "booking ref",
-        "departure", "arrival", "terminal", "gate", "baggage", "check-in", "checkin",
-        "non-stop", "nonstop", "layover", "stopover", "economy class", "business class",
-        "one way", "round trip", "itinerary", "airport"
-    )
-
-    private val EVENT_TICKET_KEYWORDS = listOf(
-        "irctc", "train no", "train ticket", "coach", "berth", "bus ticket", "redbus",
-        "hotel booking", "check-out", "checkout", "reservation", "concert", "movie ticket",
-        "bookmyshow", "ticket confirmed", "booking confirmed", "booking confirmation",
-        "booking id", "seat no", "seat:", "event pass", "entry pass", "appointment",
-        "meeting link", "scheduled for", "confirmation code"
-    )
-
     private val STRONG_TICKET_BOOKING_EVIDENCE = listOf(
         "boarding pass", "e-ticket", "eticket", "pnr", "booking ref", "booking reference",
         "booking id", "booking confirmation", "booking confirmed", "ticket confirmed",
@@ -79,81 +269,6 @@ object TicketReminderExtractor {
         "meeting link", "appointment", "ticket"
     )
 
-    private val ENCYCLOPEDIC_CONTEXT_INDICATORS = listOf(
-        "wikipedia", "citation needed", "article talk", "for other uses, see",
-        "for the locomotive", "locomotive", "ballistic missile", "icbm", "slbm",
-        "is a chinese", "is an american", "is a russian", "is a soviet",
-        "design bureau", "boeing", "airbus"
-    )
-
-    private val IATA_TO_CITY = mapOf(
-        "GAU" to "Guwahati",
-        "YUL" to "Montreal",
-        "DEL" to "Delhi",
-        "BOM" to "Mumbai",
-        "BLR" to "Bengaluru",
-        "CCU" to "Kolkata",
-        "HYD" to "Hyderabad",
-        "MAA" to "Chennai",
-        "COK" to "Kochi",
-        "AMD" to "Ahmedabad",
-        "PNQ" to "Pune",
-        "GOI" to "Goa",
-        "YVR" to "Vancouver",
-        "YYZ" to "Toronto",
-        "YYC" to "Calgary",
-        "JFK" to "New York",
-        "EWR" to "Newark",
-        "ORD" to "Chicago",
-        "SFO" to "San Francisco",
-        "LAX" to "Los Angeles",
-        "LHR" to "London",
-        "CDG" to "Paris",
-        "FRA" to "Frankfurt",
-        "DXB" to "Dubai",
-        "AUH" to "Abu Dhabi",
-        "DOH" to "Doha",
-        "SIN" to "Singapore",
-        "BKK" to "Bangkok",
-        "KUL" to "Kuala Lumpur",
-        "NRT" to "Tokyo",
-        "HND" to "Tokyo",
-        "ICN" to "Seoul",
-        "SYD" to "Sydney",
-        "MEL" to "Melbourne",
-        "AMS" to "Amsterdam",
-        "IST" to "Istanbul",
-        "IXB" to "Bagdogra",
-        "IMF" to "Imphal",
-        "SHL" to "Shillong",
-        "DIB" to "Dibrugarh",
-        "ATQ" to "Amritsar",
-        "JAI" to "Jaipur",
-        "LKO" to "Lucknow"
-    )
-
-    // Common IATA 3-letter words that should NEVER be treated as airport codes in prose
-    private val IATA_FALSE_POSITIVES = setOf(
-        "THE", "AND", "FOR", "NOT", "YOU", "ARE", "BUT", "ALL", "CAN", "HER", "WAS", "ONE",
-        "OUR", "OUT", "DAY", "GET", "HAS", "HIM", "HIS", "HOW", "MAN", "NEW", "NOW", "OLD",
-        "SEE", "TWO", "WAY", "WHO", "BOY", "DID", "ITS", "LET", "PUT", "SAY", "SHE", "TOO",
-        "USE", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN", "JAN", "FEB", "MAR", "APR",
-        "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC", "PNR", "INR", "USD", "CAD",
-        "EUR", "GBP", "PAY", "TAX", "FEE", "VIA", "DEP", "ARR", "MIN", "HRS", "SEC", "PDF",
-        "APP", "WEB", "AIR", "FLY", "BAG", "YES", "OFF", "NON", "PER", "END", "MAX", "REF"
-    )
-
-    // Known major cities for direct name-based route matching (handles messy OCR)
-    private val KNOWN_CITY_NAMES = listOf(
-        "Guwahati", "Montreal", "Montréal", "Delhi", "New Delhi", "Mumbai", "Bengaluru",
-        "Bangalore", "Kolkata", "Hyderabad", "Chennai", "Kochi", "Ahmedabad", "Pune", "Goa",
-        "Toronto", "Vancouver", "Calgary", "Ottawa", "Edmonton", "New York", "London",
-        "Dubai", "Abu Dhabi", "Doha", "Paris", "Frankfurt", "Amsterdam", "Singapore",
-        "Bangkok", "Tokyo", "Seoul", "Istanbul", "Zurich", "Munich", "Chicago", "Boston",
-        "San Francisco", "Los Angeles", "Seattle", "Sydney", "Melbourne", "Bagdogra"
-    )
-
-    private val FLIGHT_NUMBER_REGEX = Regex("""\b(6E|AI|UK|SG|QP|IX|AC|WS|TS|EK|QR|EY|LH|AF|KL|BA|TK|SQ|TG|MH|UA|AA|DL|LX|OS|NH|JL|KE)\s?-?\s?(\d{2,4})\b""")
     private val TRAIN_NUMBER_REGEX = Regex("""(?i)\b(?:train(?:\s+no\.?)?|express|#)\s*:?\s*(\d{5})\b""")
     private val PNR_REGEX = Regex(
         """(?i)\b(?:pnr(?:\s*(?:no\.?|number|code))?|booking\s*(?:ref(?:erence)?|id|code)|confirmation\s*(?:code|no\.?|number)|record\s*locator)\s*[:#\-]?\s*([A-Z0-9]{5,10})\b"""
@@ -167,27 +282,12 @@ object TicketReminderExtractor {
 
     private val AMOUNT_REGEX = Regex("""(?:₹|Rs\.?|INR|USD|CAD|\$|€|£)\s?\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?""")
 
-    private val MONTH_MAP = mapOf(
-        "jan" to 0, "january" to 0,
-        "feb" to 1, "february" to 1,
-        "mar" to 2, "march" to 2,
-        "apr" to 3, "april" to 3,
-        "may" to 4,
-        "jun" to 5, "june" to 5,
-        "jul" to 6, "july" to 6,
-        "aug" to 7, "august" to 7,
-        "sep" to 8, "sept" to 8, "september" to 8,
-        "oct" to 9, "october" to 9,
-        "nov" to 10, "november" to 10,
-        "dec" to 11, "december" to 11
-    )
-
     private val TIME_24_OR_12_REGEX = Regex(
-        """\b([01]?\d|2[0-3]):([0-5]\d)(?:\s*([AaPp][Mm]))?\b"""
+        """\b([01]?\d|2[0-3]):([0-5]\d)(?:\s*([AaPp]\.?[Mm]\.?))?\b"""
     )
 
     private val TIME_COMPACT_AMPM_REGEX = Regex(
-        """\b(1[0-2]|0?[1-9])(?:[:.]?([0-5]\d))?\s*([AaPp][Mm])\b"""
+        """\b(1[0-2]|0?[1-9])(?:[:.]?([0-5]\d))?\s*([AaPp]\.?[Mm]\.?)(?=\b|\s|[.,;!?]|$)"""
     )
 
     private val DATE_DMY_WORD_REGEX = Regex(
@@ -202,21 +302,6 @@ object TicketReminderExtractor {
 
     private val DATE_ISO_REGEX = Regex("""\b(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b""")
     private val DATE_NUMERIC_DMY_REGEX = Regex("""\b(0?[1-9]|[12]\d|3[01])[/.\-](0?[1-9]|1[0-2])[/.\-](20\d{2})\b""")
-
-    private val DEPART_CONTEXT_WORDS = listOf("depart", "departure", "dep ", "boarding", "takeoff", "flight", "check-in", "starts", "showtime", "gate")
-    private val ARRIVAL_CONTEXT_WORDS = listOf("arrival", "arrive", "arrives", "arr ", "arr.", "lands", "landing", "check-out", "checkout")
-    private val BOOKING_CONTEXT_WORDS = listOf("booked on", "booking date", "issued on", "issued date", "printed", "invoice date", "order date", "purchased")
-
-    private val CITY_TO_IATA: Map<String, String> by lazy {
-        buildMap {
-            for ((code, city) in IATA_TO_CITY) {
-                putIfAbsent(city.lowercase(Locale.US), code)
-            }
-            put("bangalore", "BLR")
-            put("new delhi", "DEL")
-            put("montréal", "YUL")
-        }
-    }
 
     private fun isGenuineTicketOrEvent(
         lower: String,
@@ -263,7 +348,7 @@ object TicketReminderExtractor {
             (lower.contains("bus") && STRONG_TICKET_BOOKING_EVIDENCE.any { lower.contains(it) })
         val hasEventKeyword = EVENT_TICKET_KEYWORDS.any { lower.contains(it) }
         val flightNumber = if (hasFlightKeyword || lower.contains("airport") || hasIataRoute(cleanText)) {
-            FLIGHT_NUMBER_REGEX.find(cleanText)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
+            FLIGHT_NUMBER_REGEX?.find(cleanText)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
         } else {
             null
         }
@@ -339,7 +424,7 @@ object TicketReminderExtractor {
         val hasFlightKeyword = FLIGHT_STRONG_KEYWORDS.any { lower.contains(it) }
         val hasEventKeyword = EVENT_TICKET_KEYWORDS.any { lower.contains(it) }
         val flightNumber = if (hasFlightKeyword || lower.contains("airport") || hasIataRoute(cleanText)) {
-            FLIGHT_NUMBER_REGEX.find(cleanText)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
+            FLIGHT_NUMBER_REGEX?.find(cleanText)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
         } else {
             null
         }
@@ -581,11 +666,17 @@ object TicketReminderExtractor {
         val currentYear = nowCal.get(Calendar.YEAR)
         val candidates = mutableListOf<DateCandidate>()
 
+        val lowerFullText = text.lowercase(Locale.US)
+        val hasGlobalReminderPhrase = REMINDER_GLOBAL_PHRASES.any { lowerFullText.contains(it) } &&
+            ENCYCLOPEDIC_CONTEXT_INDICATORS.none { lowerFullText.contains(it) }
+
         fun scorePosition(startIdx: Int): Int {
-            val windowStart = (startIdx - 48).coerceAtLeast(0)
+            val windowStart = (startIdx - 80).coerceAtLeast(0)
             val prefix = text.substring(windowStart, startIdx).lowercase(Locale.US)
             var score = 0
             if (DEPART_CONTEXT_WORDS.any { prefix.contains(it) }) score += 10
+            if (REMINDER_CONTEXT_WORDS.any { prefix.contains(it) }) score += 8
+            if (hasGlobalReminderPhrase) score += 6
             if (BOOKING_CONTEXT_WORDS.any { prefix.contains(it) }) score -= 12
             return score
         }
@@ -674,7 +765,7 @@ object TicketReminderExtractor {
         for (m in TIME_24_OR_12_REGEX.findAll(window)) {
             var hour = m.groupValues[1].toIntOrNull() ?: continue
             val minute = m.groupValues[2].toIntOrNull() ?: continue
-            val amPm = m.groupValues[3].lowercase(Locale.US)
+            val amPm = m.groupValues[3].replace(".", "").lowercase(Locale.US)
             if (amPm == "pm" && hour in 1..11) hour += 12
             if (amPm == "am" && hour == 12) hour = 0
             if (hour !in 0..23 || minute !in 0..59) continue
@@ -686,7 +777,7 @@ object TicketReminderExtractor {
             for (m in TIME_COMPACT_AMPM_REGEX.findAll(window)) {
                 var hour = m.groupValues[1].toIntOrNull() ?: continue
                 val minute = m.groupValues[2].toIntOrNull() ?: 0
-                val amPm = m.groupValues[3].lowercase(Locale.US)
+                val amPm = m.groupValues[3].replace(".", "").lowercase(Locale.US)
                 if (amPm == "pm" && hour in 1..11) hour += 12
                 if (amPm == "am" && hour == 12) hour = 0
                 if (hour !in 0..23 || minute !in 0..59) continue
@@ -788,9 +879,10 @@ object TicketReminderExtractor {
     }
 
     private fun formatFriendlyDateTime(iso: String): String {
+        val timePat = ThemePreferences.timePattern()
         val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss" to "EEE, d MMM yyyy · HH:mm",
-            "yyyy-MM-dd'T'HH:mm" to "EEE, d MMM yyyy · HH:mm",
+            "yyyy-MM-dd'T'HH:mm:ss" to "EEE, d MMM yyyy · $timePat",
+            "yyyy-MM-dd'T'HH:mm" to "EEE, d MMM yyyy · $timePat",
             "yyyy-MM-dd" to "EEE, d MMM yyyy"
         )
         for ((inPat, outPat) in patterns) {
@@ -805,7 +897,8 @@ object TicketReminderExtractor {
     }
 
     private fun formatShortDateTime(iso: String): String {
-        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss" to "EEE, d MMM · HH:mm", "yyyy-MM-dd" to "EEE, d MMM yyyy")
+        val timePat = ThemePreferences.timePattern()
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss" to "EEE, d MMM · $timePat", "yyyy-MM-dd" to "EEE, d MMM yyyy")
         for ((inPat, outPat) in patterns) {
             runCatching {
                 val parsed = SimpleDateFormat(inPat, Locale.US).apply { isLenient = false }.parse(iso)

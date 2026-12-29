@@ -420,8 +420,30 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
         val imagePath = state.imagePath
         if (state.isProcessing || state.isLocalSummarizing) return
 
-        // Prefer local LiteRT-LM summarization when no cloud endpoint is configured and a local LLM is ready.
-        if (!aiSettingsStore.isConfigured() && state.isLocalModelReady && entity != null) {
+        val cloudEnabled = localPrefs.isCloudAiEnabled() && aiSettingsStore.isConfigured()
+        val hasLocalAsr = localPrefs.isLocalAiEnabled() &&
+            LocalModelSupport.isModelDownloaded(appContext, localPrefs.getSelectedAsrModel())
+
+        // Always route audio memos through AudioTranscriptionWorker so local TinyASR transcribes
+        // the WAV first before either Cloud AI or the local LLM summarizes the transcript.
+        if (entity?.isAudioMemo() == true) {
+            _uiState.update {
+                it.copy(
+                    borderAnimationTrigger = it.borderAnimationTrigger + 1,
+                    statusBannerMessage = if (hasLocalAsr) {
+                        "Transcribing audio with TinyASR…"
+                    } else {
+                        "Resending to AI…"
+                    }
+                )
+            }
+            AudioTranscriptionWorker.enqueue(appContext, entity.id, isUserInitiated = true)
+            refresh()
+            return
+        }
+
+        // Prefer local LiteRT-LM summarization when no cloud endpoint is enabled and a local LLM is ready.
+        if (!cloudEnabled && state.isLocalModelReady && entity != null) {
             summarizeLocally()
             return
         }
@@ -433,10 +455,7 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
             )
         }
 
-        if (entity?.isAudioMemo() == true) {
-            AudioTranscriptionWorker.enqueue(appContext, entity.id)
-            refresh()
-        } else if (!imagePath.isNullOrBlank()) {
+        if (!imagePath.isNullOrBlank()) {
             ScreenshotOcrProcessor.reprocessForCloud(appContext, entity?.id, imagePath) { newId ->
                 activeMemoryId = newId.toString()
                 refresh()
@@ -451,6 +470,33 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
         val state = _uiState.value
         val entity = state.entity ?: return
         if (state.isLocalSummarizing) return
+
+        // Never feed the placeholder "Audio recorded locally" string into the local LLM.
+        // Transcribe untranscribed voice memos via TinyASR / Cloud AI first.
+        if (entity.isAudioMemo() && entity.ocrText.isBlank()) {
+            val cloudEnabled = localPrefs.isCloudAiEnabled() && aiSettingsStore.isConfigured()
+            val hasLocalAsr = localPrefs.isLocalAiEnabled() &&
+                LocalModelSupport.isModelDownloaded(appContext, localPrefs.getSelectedAsrModel())
+            if (hasLocalAsr || cloudEnabled) {
+                _uiState.update {
+                    it.copy(
+                        borderAnimationTrigger = it.borderAnimationTrigger + 1,
+                        statusBannerMessage = if (hasLocalAsr) {
+                            "Transcribing audio with TinyASR…"
+                        } else {
+                            "Transcribing audio with AI…"
+                        }
+                    )
+                }
+                AudioTranscriptionWorker.enqueue(appContext, entity.id, isUserInitiated = true)
+                refresh()
+            } else {
+                _uiState.update {
+                    it.copy(statusBannerMessage = "Download TinyASR in Settings > AI Models to transcribe audio.")
+                }
+            }
+            return
+        }
 
         val ocrFallback = entity.ocrText
         summarizer.summarizeMemory(
@@ -522,6 +568,20 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
             viewModelScope.launch(Dispatchers.IO) {
                 repo.updateTodoItems(entity.id, TodoJsonHelper.toJson(updated))
             }
+        }
+    }
+
+    fun clearTodos() {
+        val entity = _uiState.value.entity ?: return
+        _uiState.update {
+            it.copy(
+                todos = emptyList(),
+                entity = entity.copy(todoItemsJson = ""),
+                statusBannerMessage = "Tasks deleted"
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.updateTodoItems(entity.id, "")
         }
     }
 

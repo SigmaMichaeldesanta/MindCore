@@ -755,6 +755,29 @@ fun SettingsScreen(
                                 )
                             }
                         }
+
+                        item(key = "heading_time_format", contentType = "heading") {
+                            SectionHeading(
+                                text = "Time format",
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+
+                        item(key = "card_time_format", contentType = "time_format_card") {
+                            SettingsSectionContainer(
+                                containerColor = colorScheme.surfaceContainer,
+                                contentColor = colorScheme.onSurface
+                            ) {
+                                SettingsSwitchRow(
+                                    label = "Use 24-hour format",
+                                    subtitle = "Show times as 18:00 instead of 6:00 PM across the app",
+                                    checked = uiState.use24HourFormat,
+                                    leadingIcon = MindCoreIcons.Timer,
+                                    contentColor = colorScheme.onSurface,
+                                    onCheckedChange = viewModel::setUse24HourFormat
+                                )
+                            }
+                        }
                     }
 
                     SettingsSubPage.AiModels -> {

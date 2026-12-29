@@ -3,6 +3,7 @@ package com.mindcore.oss.export
 import android.content.Context
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.data.db.ScreenshotEntity
+import com.mindcore.oss.settings.ThemePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,7 +26,7 @@ object MindCoreExportMapper {
         val isAudio = isAudioMemo()
         val sourceFile = filePath.takeIf { it.isNotBlank() }?.let(::File)
         val displayTitle = title.ifBlank {
-            val fallbackTimestamp = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+            val fallbackTimestamp = SimpleDateFormat("MMM d, ${ThemePreferences.timePattern()}", Locale.getDefault())
                 .format(Date(capturedAt))
             if (isAudio) "Voice Memo ($fallbackTimestamp)" else "Screen Capture ($fallbackTimestamp)"
         }

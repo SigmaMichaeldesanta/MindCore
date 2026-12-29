@@ -147,7 +147,7 @@ private fun AlarmFullScreenContent(
     onOpenMemory: () -> Unit
 ) {
     val timeLabel = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        SimpleDateFormat(ThemePreferences.timePattern(), Locale.getDefault()).format(Date())
     }
     val dateLabel = remember {
         SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())

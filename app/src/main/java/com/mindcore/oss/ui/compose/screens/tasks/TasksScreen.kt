@@ -26,6 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mindcore.oss.model.TodoItem
+import com.mindcore.oss.ui.compose.components.DeleteTasksConfirmDialog
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.MindCoreIcon
 import com.mindcore.oss.ui.compose.components.MindCoreIcons
@@ -58,6 +62,7 @@ fun TasksScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var notePendingTaskDelete by remember { mutableStateOf<TaskNoteItem?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -133,12 +138,24 @@ fun TasksScreen(
                         TaskNoteCard(
                             note = note,
                             onOpenNote = { onOpenMemory(note.memoryId, false) },
-                            onToggleTodo = { todo -> viewModel.toggleTodo(note, todo) }
+                            onToggleTodo = { todo -> viewModel.toggleTodo(note, todo) },
+                            onDeleteAllClick = { notePendingTaskDelete = note }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (notePendingTaskDelete != null) {
+        val target = notePendingTaskDelete!!
+        DeleteTasksConfirmDialog(
+            onDismiss = { notePendingTaskDelete = null },
+            onConfirm = {
+                notePendingTaskDelete = null
+                viewModel.deleteAllTodos(target)
+            }
+        )
     }
 }
 
@@ -147,6 +164,7 @@ private fun TaskNoteCard(
     note: TaskNoteItem,
     onOpenNote: () -> Unit,
     onToggleTodo: (TodoItem) -> Unit,
+    onDeleteAllClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -187,6 +205,17 @@ private fun TaskNoteCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onDeleteAllClick,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    MindCoreIcon(
+                        imageVector = MindCoreIcons.Delete,
+                        contentDescription = "Delete all tasks",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 MindCoreIcon(

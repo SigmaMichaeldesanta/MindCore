@@ -114,6 +114,23 @@ fun DeleteReminderConfirmDialog(
     )
 }
 
+/**
+ * Shared Material 3 confirmation dialog for deleting all tasks attached to a memory card
+ * while keeping the memory itself intact. Reused by MemoryDetailScreen and TasksScreen.
+ */
+@Composable
+fun DeleteTasksConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    ConfirmDeleteDialog(
+        title = "Do you really want to delete all these tasks?",
+        message = "This removes all tasks from this memory while keeping the memory itself.",
+        onDismiss = onDismiss,
+        onConfirm = onConfirm
+    )
+}
+
 @Composable
 private fun ConfirmDeleteDialog(
     title: String,

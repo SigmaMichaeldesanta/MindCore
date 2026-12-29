@@ -43,6 +43,7 @@ class AudioTranscriptionWorker(
 
     override suspend fun doWork(): Result {
         val screenshotId = inputData.getLong(KEY_SCREENSHOT_ID, -1L)
+        val isUserInitiated = inputData.getBoolean(KEY_USER_INITIATED, false)
         if (screenshotId <= 0L) return Result.failure()
 
         val repo = MindCoreRepository.getInstance(applicationContext)
@@ -80,7 +81,8 @@ class AudioTranscriptionWorker(
                 cloudEnabled = cloudEnabled,
                 cloudConfig = cloudConfig,
                 hasLocalLlm = hasLocalLlm,
-                localLlmModel = localLlmModel
+                localLlmModel = localLlmModel,
+                isBackgroundTask = !isUserInitiated
             )
         }
 
@@ -135,7 +137,8 @@ class AudioTranscriptionWorker(
         cloudEnabled: Boolean,
         cloudConfig: AiSettingsStore.AiConfig,
         hasLocalLlm: Boolean,
-        localLlmModel: com.mindcore.oss.ai.local.LocalModelSpec
+        localLlmModel: com.mindcore.oss.ai.local.LocalModelSpec,
+        isBackgroundTask: Boolean = true
     ): Result {
         repo.updateStatus(screenshotId, MindCoreRepository.STATUS_PROCESSING, null)
 
@@ -222,7 +225,7 @@ class AudioTranscriptionWorker(
                 ocrTextProvider = { transcriptText },
                 modelOverride = localLlmModel,
                 persistToRepository = true,
-                isBackgroundTask = true
+                isBackgroundTask = isBackgroundTask
             )
             if (localSummary.isSuccess) {
                 ModelAttributionPrefs.saveModelName(
@@ -342,9 +345,14 @@ class AudioTranscriptionWorker(
     companion object {
         private const val TAG = "AudioTranscriptionWkr"
         const val KEY_SCREENSHOT_ID = "screenshot_id"
+        const val KEY_USER_INITIATED = "user_initiated"
         private const val MAX_ATTEMPTS = 3
 
-        fun enqueue(context: Context, screenshotId: Long) {
+        fun enqueue(
+            context: Context,
+            screenshotId: Long,
+            isUserInitiated: Boolean = false
+        ) {
             val appContext = context.applicationContext
             val localPrefs = LocalModelPrefs.getInstance(appContext)
             val asrModel = localPrefs.getSelectedAsrModel()
@@ -359,7 +367,12 @@ class AudioTranscriptionWorker(
             val request = OneTimeWorkRequestBuilder<AudioTranscriptionWorker>()
                 .setConstraints(constraintsBuilder.build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
-                .setInputData(workDataOf(KEY_SCREENSHOT_ID to screenshotId))
+                .setInputData(
+                    workDataOf(
+                        KEY_SCREENSHOT_ID to screenshotId,
+                        KEY_USER_INITIATED to isUserInitiated
+                    )
+                )
                 .addTag(ScreenshotAnalysisWorker.TAG_ANALYSIS)
                 .build()
 

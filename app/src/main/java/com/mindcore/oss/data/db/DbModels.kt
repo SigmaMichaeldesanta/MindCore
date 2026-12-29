@@ -4,6 +4,7 @@ import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.model.MemoryItem
 import com.mindcore.oss.model.ScheduleItem
 import com.mindcore.oss.model.TodoJsonHelper
+import com.mindcore.oss.settings.ThemePreferences
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,7 +36,7 @@ data class ScreenshotEntity(
             .filter { it.isNotEmpty() }
 
     fun formattedTimestamp(): String =
-        SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()).format(Date(capturedAt))
+        SimpleDateFormat("MMM d · ${ThemePreferences.timePattern()}", Locale.getDefault()).format(Date(capturedAt))
 
     fun toMemoryItem(): MemoryItem {
         val isAudio = isAudioMemo()
@@ -67,7 +68,9 @@ data class ScreenshotEntity(
         val parsedSchedules = if (hasReminder) {
             val formattedTime = ReminderAlarmScheduler.formatDisplayDatetime(detectedDatetime)
                 ?: formattedTimestamp()
-            val snippetLocation = reminderSnippet.ifBlank { displaySummary.take(80) }
+            val snippetLocation = ThemePreferences.formatInlineTimes(
+                reminderSnippet.ifBlank { displaySummary.take(80) }
+            )
             listOf(
                 ScheduleItem(
                     id = "rem_$id",

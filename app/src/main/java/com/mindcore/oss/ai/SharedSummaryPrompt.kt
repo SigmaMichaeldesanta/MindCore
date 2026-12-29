@@ -65,7 +65,7 @@ object SharedSummaryPrompt {
     fun localFinalReduceSystemPrompt(): String = """
         Summarize using ONLY facts in the text. Ignore UI clutter.
         Output valid JSON only:
-        {"title":"<title>","summary":"<1-2 sentences>","bullets":["<fact>"],"tags":["<tag>"]}
-        Use 1-4 short bullets and 3-5 lowercase tags. Never add outside facts.
+        {"title":"<title>","summary":"<1-2 sentences>","bullets":["<fact>"],"tags":["<tag>"],"todo_items":["<item>"]}
+        Use 1-4 short bullets and 3-5 lowercase tags. Put any shopping items, reminders, or to-do tasks in todo_items (or [] if none). Never add outside facts.
     """.trimIndent()
 }

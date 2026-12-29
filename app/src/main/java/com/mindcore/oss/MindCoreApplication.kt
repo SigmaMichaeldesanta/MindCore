@@ -25,6 +25,7 @@ class MindCoreApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         ThemePreferences.applySavedTheme(this)
+        TicketReminderExtractor.init(this)
         runTicketBackfillAndRescheduleAlarms()
     }
 

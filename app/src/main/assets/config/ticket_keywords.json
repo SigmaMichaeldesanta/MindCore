@@ -1,0 +1,60 @@
+{
+  "flightStrongKeywords": [
+    "boarding pass", "flight", "pnr", "e-ticket", "eticket", "airlines", "airways",
+    "airline", "air india", "indigo", "spicejet", "vistara", "akasa", "air canada",
+    "lufthansa", "emirates", "qatar airways", "etihad", "british airways", "klm",
+    "air france", "delta", "united airlines", "booking reference", "booking ref",
+    "departure", "arrival", "terminal", "gate", "baggage", "check-in", "checkin",
+    "non-stop", "nonstop", "layover", "stopover", "economy class", "business class",
+    "one way", "round trip", "itinerary", "airport"
+  ],
+  "eventTicketKeywords": [
+    "irctc", "train no", "train ticket", "coach", "berth", "bus ticket", "redbus",
+    "hotel booking", "check-out", "checkout", "reservation", "concert", "movie ticket",
+    "bookmyshow", "ticket confirmed", "booking confirmed", "booking confirmation",
+    "booking id", "seat no", "seat:", "event pass", "entry pass", "appointment",
+    "meeting link", "scheduled for", "confirmation code"
+  ],
+  "encyclopedicContextIndicators": [
+    "wikipedia", "citation needed", "article talk", "for other uses, see",
+    "for the locomotive", "locomotive", "ballistic missile", "icbm", "slbm",
+    "is a chinese", "is an american", "is a russian", "is a soviet",
+    "design bureau", "boeing", "airbus"
+  ],
+  "carrierCodes": [
+    "6E", "AI", "UK", "SG", "QP", "IX", "AC", "WS", "TS", "EK", "QR", "EY", "LH", "AF",
+    "KL", "BA", "TK", "SQ", "TG", "MH", "UA", "AA", "DL", "LX", "OS", "NH", "JL", "KE"
+  ],
+  "monthMap": {
+    "jan": 0, "january": 0,
+    "feb": 1, "february": 1,
+    "mar": 2, "march": 2,
+    "apr": 3, "april": 3,
+    "may": 4,
+    "jun": 5, "june": 5,
+    "jul": 6, "july": 6,
+    "aug": 7, "august": 7,
+    "sep": 8, "sept": 8, "september": 8,
+    "oct": 9, "october": 9,
+    "nov": 10, "november": 10,
+    "dec": 11, "december": 11
+  },
+  "departContextWords": [
+    "depart", "departure", "dep ", "boarding", "takeoff", "flight", "check-in", "starts", "showtime", "gate"
+  ],
+  "reminderContextWords": [
+    "remind", "reminder", "remember", "by ", "before ", "due", "until", "deadline",
+    "cancel", "renew", "expire", "expiry", "expires", "pay ", "subscription", "trial",
+    "birthday", "party", "meeting", "appointment", "alarm", "schedule", "scheduled",
+    "event", "visit", "go to", "call "
+  ],
+  "reminderGlobalPhrases": [
+    "remind me", "set a reminder", "set an alarm", "don't forget", "do not forget", "remember to"
+  ],
+  "arrivalContextWords": [
+    "arrival", "arrive", "arrives", "arr ", "arr.", "lands", "landing", "check-out", "checkout"
+  ],
+  "bookingContextWords": [
+    "booked on", "booking date", "issued on", "issued date", "printed", "invoice date", "order date", "purchased"
+  ]
+}

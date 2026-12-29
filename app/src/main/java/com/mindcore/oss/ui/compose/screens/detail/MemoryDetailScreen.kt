@@ -97,9 +97,11 @@ import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.ocr.TicketReminderExtractor
 import com.mindcore.oss.settings.CustomCategoryPrefs
+import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.components.ClearFocusOnImeHidden
 import com.mindcore.oss.ui.compose.components.DeleteMemoryConfirmDialog
 import com.mindcore.oss.ui.compose.components.DeleteReminderConfirmDialog
+import com.mindcore.oss.ui.compose.components.DeleteTasksConfirmDialog
 import com.mindcore.oss.ui.compose.components.EmptyStateCard
 import com.mindcore.oss.ui.compose.components.HideOnScrollState
 import com.mindcore.oss.ui.compose.components.MemoryImageOrPlaceholder
@@ -164,6 +166,7 @@ fun MemoryDetailScreen(
     var showTimePickerDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteReminderConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteTasksConfirmDialog by remember { mutableStateOf(false) }
     var pendingDateMillis by remember { mutableStateOf<Long?>(null) }
     var isGradientBorderActive by remember { mutableStateOf(false) }
 
@@ -199,7 +202,8 @@ fun MemoryDetailScreen(
         showDatePickerDialog,
         showTimePickerDialog,
         showDeleteConfirmDialog,
-        showDeleteReminderConfirmDialog
+        showDeleteReminderConfirmDialog,
+        showDeleteTasksConfirmDialog
     ) {
         hideOnScrollState.setPinnedVisible(
             isTopOfList ||
@@ -208,7 +212,8 @@ fun MemoryDetailScreen(
                 showDatePickerDialog ||
                 showTimePickerDialog ||
                 showDeleteConfirmDialog ||
-                showDeleteReminderConfirmDialog
+                showDeleteReminderConfirmDialog ||
+                showDeleteTasksConfirmDialog
         )
     }
 
@@ -550,11 +555,27 @@ fun MemoryDetailScreen(
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Text(
-                                        text = "$doneCount / ${uiState.todos.size} done",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "$doneCount / ${uiState.todos.size} done",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                        )
+                                        IconButton(
+                                            onClick = { showDeleteTasksConfirmDialog = true },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            MindCoreIcon(
+                                                imageVector = MindCoreIcons.Delete,
+                                                contentDescription = "Delete all tasks",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 uiState.todos.forEach { todo ->
                                     Row(
@@ -870,6 +891,16 @@ fun MemoryDetailScreen(
         )
     }
 
+    if (showDeleteTasksConfirmDialog) {
+        DeleteTasksConfirmDialog(
+            onDismiss = { showDeleteTasksConfirmDialog = false },
+            onConfirm = {
+                showDeleteTasksConfirmDialog = false
+                viewModel.clearTodos()
+            }
+        )
+    }
+
     if (showDatePickerDialog) {
         val initialMillis = remember(uiState.scheduledAlarmIso) {
             ReminderAlarmScheduler.parseDatetimeMillis(uiState.scheduledAlarmIso)
@@ -948,7 +979,7 @@ fun MemoryDetailScreen(
         val timePickerState = rememberTimePickerState(
             initialHour = initialCal.get(Calendar.HOUR_OF_DAY),
             initialMinute = initialCal.get(Calendar.MINUTE),
-            is24Hour = false
+            is24Hour = ThemePreferences.isUse24HourFormat(context)
         )
         AlertDialog(
             onDismissRequest = { showTimePickerDialog = false },

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
 import com.mindcore.oss.settings.CustomCategoryPrefs
+import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.compose.screens.home.HomeViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,7 +230,9 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                         rawIso = rawIso,
                         fallback = schedule?.timeLabel ?: mem.timestamp
                     )
-                    val body = schedule?.location?.takeIf { it.isNotBlank() } ?: mem.summary
+                    val body = ThemePreferences.formatInlineTimes(
+                        schedule?.location?.takeIf { it.isNotBlank() } ?: mem.summary
+                    )
                     val alarmEnabled = !entity.isAlarmMuted
                     val (sectionKey, sectionTitle, priority) = classifyReminder(
                         millis = millis,

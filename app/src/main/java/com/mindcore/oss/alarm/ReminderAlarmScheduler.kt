@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.mindcore.oss.data.db.MindCoreRepository
+import com.mindcore.oss.settings.ThemePreferences
 import com.mindcore.oss.ui.main.MainActivity
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -156,7 +157,7 @@ object ReminderAlarmScheduler {
 
     fun formatDisplayDatetime(isoDatetime: String?): String? {
         val millis = parseDatetimeMillis(isoDatetime) ?: return isoDatetime?.trim()?.takeIf { it.isNotEmpty() }
-        return SimpleDateFormat("EEE, MMM d · HH:mm", Locale.getDefault()).format(millis)
+        return SimpleDateFormat("EEE, MMM d · ${ThemePreferences.timePattern()}", Locale.getDefault()).format(millis)
     }
 
     internal fun parseDatetimeMillis(raw: String?): Long? {

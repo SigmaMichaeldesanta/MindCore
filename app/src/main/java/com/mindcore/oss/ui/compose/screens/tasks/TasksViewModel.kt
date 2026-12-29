@@ -106,4 +106,18 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun deleteAllTodos(note: TaskNoteItem) {
+        val numericId = note.memoryId.toLongOrNull() ?: return
+        _uiState.update { state ->
+            state.copy(
+                notes = state.notes.filterNot { it.memoryId == note.memoryId }
+            )
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                repo.updateTodoItems(numericId, "")
+            }
+        }
+    }
 }

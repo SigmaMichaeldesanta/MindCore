@@ -6,6 +6,7 @@ import android.util.Log
 import com.mindcore.oss.ai.SharedSummaryPrompt
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
+import com.mindcore.oss.model.TodoJsonHelper
 import com.mindcore.oss.ocr.TicketReminderExtractor
 import com.mindcore.oss.settings.CustomCategoryPrefs
 import com.mindcore.oss.settings.ModelAttributionPrefs
@@ -36,7 +37,8 @@ sealed class SummarizationState {
     data class Completed(
         val title: String,
         val summaryBullets: String,
-        val tags: List<String>
+        val tags: List<String>,
+        val todoItems: List<String> = emptyList()
     ) : SummarizationState()
     data object Cancelled : SummarizationState()
     data class Error(val message: String) : SummarizationState()
@@ -219,6 +221,11 @@ class MapReduceSummarizer private constructor(context: Context) {
                     }
                 }
                 val mergedTags = (completed.tags + ticketInfo.tags).distinct().take(SharedSummaryPrompt.MAX_TAGS)
+                val todoJson = if (completed.todoItems.isNotEmpty()) {
+                    TodoJsonHelper.fromStrings(memoryId, completed.todoItems)
+                } else {
+                    existing?.todoItemsJson.orEmpty()
+                }
                 repository.updateAiEnrichment(
                     id = memoryId,
                     title = mergedTitle,
@@ -227,7 +234,7 @@ class MapReduceSummarizer private constructor(context: Context) {
                     tags = mergedTags.joinToString(", "),
                     detectedDatetime = mergedDatetime,
                     reminderSnippet = mergedSnippet,
-                    todoItemsJson = existing?.todoItemsJson.orEmpty(),
+                    todoItemsJson = todoJson,
                     processingTier = TIER_LOCAL_AI,
                     processingStatus = MindCoreRepository.STATUS_COMPLETED,
                     errorMessage = null
@@ -425,17 +432,44 @@ class MapReduceSummarizer private constructor(context: Context) {
                             }
                         }
                     }
-                    Triple(title, combinedSummary, tags)
+                    val todoItems = mutableListOf<String>()
+                    val todoArray = obj.optJSONArray("todo_items") ?: obj.optJSONArray("tasks")
+                    if (todoArray != null) {
+                        for (i in 0 until todoArray.length()) {
+                            val item = todoArray.optString(i).trim()
+                            if (
+                                item.isNotEmpty() &&
+                                !isSchemaPlaceholder(item) &&
+                                !PURE_DATETIME_OR_FILLER_REGEX.containsMatchIn(item) &&
+                                todoItems.none { it.equals(item, ignoreCase = true) }
+                            ) {
+                                todoItems.add(item)
+                            }
+                        }
+                    }
+                    val resolvedTodoItems = todoItems.ifEmpty {
+                        inferActionableTodosFromBullets(bulletText, fallbackText)
+                    }
+                    arrayOf(title, combinedSummary, tags, resolvedTodoItems)
                 }.getOrNull()
 
-                if (parsed != null && (parsed.first.isNotBlank() || parsed.second.isNotBlank())) {
-                    return SummarizationState.Completed(
-                        title = parsed.first.ifBlank { cleanFallbackTitle(fallbackText) },
-                        summaryBullets = deduplicateBulletText(parsed.second).ifBlank {
-                            buildExtractiveFallback(fallbackText).summaryBullets
-                        },
-                        tags = parsed.third.ifEmpty { listOf("local-ai", "summary") }
-                    )
+                if (parsed != null) {
+                    val parsedTitle = parsed[0] as String
+                    val parsedSummary = parsed[1] as String
+                    @Suppress("UNCHECKED_CAST")
+                    val parsedTags = parsed[2] as List<String>
+                    @Suppress("UNCHECKED_CAST")
+                    val parsedTodos = parsed[3] as List<String>
+                    if (parsedTitle.isNotBlank() || parsedSummary.isNotBlank()) {
+                        return SummarizationState.Completed(
+                            title = parsedTitle.ifBlank { cleanFallbackTitle(fallbackText) },
+                            summaryBullets = deduplicateBulletText(parsedSummary).ifBlank {
+                                buildExtractiveFallback(fallbackText).summaryBullets
+                            },
+                            tags = parsedTags.ifEmpty { listOf("local-ai", "summary") },
+                            todoItems = parsedTodos
+                        )
+                    }
                 }
             }
             Log.w(TAG, "Skipped ${candidates.size} JSON candidate(s) containing schema placeholders")
@@ -531,6 +565,23 @@ class MapReduceSummarizer private constructor(context: Context) {
                 .toList()
         }.orEmpty()
 
+        val todosRaw = Regex("\"(?:todo_items|tasks)\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL)
+            .findAll(raw)
+            .map { it.groupValues[1] }
+            .lastOrNull()
+        val todos = todosRaw?.let { section ->
+            Regex("\"((?:\\\\.|[^\"\\\\])+)\"")
+                .findAll(section)
+                .map { it.groupValues[1].replace("\\\"", "\"").trim() }
+                .filter {
+                    it.isNotEmpty() &&
+                        !isSchemaPlaceholder(it) &&
+                        !PURE_DATETIME_OR_FILLER_REGEX.containsMatchIn(it)
+                }
+                .distinctBy { it.lowercase() }
+                .toList()
+        }.orEmpty()
+
         val combinedSummary = buildString {
             if (summary.isNotBlank()) append(summary)
             if (bullets.isNotBlank()) {
@@ -546,10 +597,14 @@ class MapReduceSummarizer private constructor(context: Context) {
             buildExtractiveFallback(fallbackText).summaryBullets
         }
         val resolvedTags = tags.ifEmpty { listOf("local-ai", "summary") }
+        val resolvedTodos = todos.ifEmpty {
+            inferActionableTodosFromBullets(bullets, fallbackText)
+        }
         return SummarizationState.Completed(
             title = resolvedTitle,
             summaryBullets = resolvedSummary,
-            tags = resolvedTags
+            tags = resolvedTags,
+            todoItems = resolvedTodos
         )
     }
 
@@ -751,6 +806,34 @@ class MapReduceSummarizer private constructor(context: Context) {
         )
     }
 
+    private fun inferActionableTodosFromBullets(
+        bulletText: String,
+        sourceText: String
+    ): List<String> {
+        if (bulletText.isBlank() || !ACTION_REMINDER_INTENT_REGEX.containsMatchIn(sourceText)) {
+            return emptyList()
+        }
+        val seen = mutableSetOf<String>()
+        return bulletText.lineSequence()
+            .map { line ->
+                line.trim()
+                    .removePrefix("•")
+                    .removePrefix("-")
+                    .removePrefix("*")
+                    .trim()
+            }
+            .filter { item ->
+                item.isNotEmpty() &&
+                    item.length <= MAX_INFERRED_TODO_CHARS &&
+                    !isSchemaPlaceholder(item) &&
+                    !DESCRIPTIVE_BULLET_PREFIX_REGEX.containsMatchIn(item) &&
+                    !PURE_DATETIME_OR_FILLER_REGEX.containsMatchIn(item) &&
+                    seen.add(item.lowercase())
+            }
+            .take(SharedSummaryPrompt.MAX_BULLETS)
+            .toList()
+    }
+
     companion object {
         private const val TAG = "MapReduceSummarizer"
         const val TIER_LOCAL_AI = 1
@@ -758,6 +841,7 @@ class MapReduceSummarizer private constructor(context: Context) {
         private const val MAX_CHUNK_CHARS = 1900   // ~550 tokens
         private const val CHUNK_OVERLAP_CHARS = 140 // ~40 tokens
         private const val MAX_OUTPUT_TOKENS = 256
+        private const val MAX_INFERRED_TODO_CHARS = 100
         private const val THERMAL_YIELD_MS = 100L
         private val STOPWORDS = setOf(
             "about", "which", "their", "there", "these", "those", "would", "could",
@@ -765,8 +849,23 @@ class MapReduceSummarizer private constructor(context: Context) {
             "under", "while", "being", "formed", "named", "based", "launched"
         )
 
+        private val ACTION_REMINDER_INTENT_REGEX = Regex(
+            """\b(?:remind\s+me|remember\s+to|don'?t\s+forget|do\s+not\s+forget|make\s+sure\s+to|note\s+to\s+self|set\s+(?:an?|my|the)|schedule\s+(?:an?|my|the)?|buy|purchase|order|pick\s+up|grab\s+(?:some|a|an|the|\d+)|get\s+(?:some|me|a\s+few)|(?:need|have|got|gotta|must|should)\s+to|(?:shopping|grocery|groceries|packing|to[\s-]?do|todo|task|check)\s*list|add\s+to\s+(?:my|the)\s+(?:list|tasks|cart)|tasks?\s*:|remind(?:er)?\s*:)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val DESCRIPTIVE_BULLET_PREFIX_REGEX = Regex(
+            """^(?:the\s+)?(?:user|speaker|author|he|she|they|this\s+note|this\s+recording|summary)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val PURE_DATETIME_OR_FILLER_REGEX = Regex(
+            """^(?:(?:or|on|by|at|before|after|until|due|from)\s+)*(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s*,?\s*20\d{2})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,?\s*20\d{2})?|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?(?:\s+(?:morning|afternoon|evening|night))?|\d{4}-\d{2}-\d{2})\.?$""",
+            RegexOption.IGNORE_CASE
+        )
+
         private val SCHEMA_PLACEHOLDER_REGEX = Regex(
-            """<\s*(?:title|1-2\s*sentences|summary|fact|bullet|tag|tags|key\s*point|short\s*title|concise\s*overview)[^>]*>""",
+            """<\s*(?:title|1-2\s*sentences|summary|fact|bullet|tag|tags|item|task|key\s*point|short\s*title|concise\s*overview)[^>]*>""",
             RegexOption.IGNORE_CASE
         )
 

@@ -352,7 +352,7 @@ fun HomeScreen(
                 item(key = "home_summary_cards", contentType = "home_summary_cards") {
                     HomeSummaryCards(
                         pendingTaskCount = uiState.pendingTaskCount,
-                        upcomingReminderCount = uiState.upcomingReminders.size,
+                        upcomingReminderCount = uiState.todayReminderCount,
                         savedTodayCount = uiState.savedTodayCount,
                         onTasksClick = onOpenTasks,
                         onRemindersClick = onSeeAllReminders,

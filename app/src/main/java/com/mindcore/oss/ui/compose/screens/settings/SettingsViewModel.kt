@@ -60,6 +60,7 @@ data class SettingsUiState(
     val dynamicThemeEnabled: Boolean = false,
     val oledBlackEnabled: Boolean = false,
     val reduceMotionEnabled: Boolean = false,
+    val use24HourFormat: Boolean = false,
     val autoGroupCollections: Boolean = true,
     val cloudAiEnabled: Boolean = false,
     val endpointName: String = "",
@@ -256,6 +257,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val dynamicEnabled = dynamicAvailable && ThemePreferences.isMaterialYouEnabled(appContext)
         val oledBlackEnabled = ThemePreferences.isOledBlackEnabled(appContext)
         val reduceMotionEnabled = ThemePreferences.isReduceMotionEnabled(appContext)
+        val use24HourFormat = ThemePreferences.isUse24HourFormat(appContext)
         val autoGroup = configPrefs.getBoolean(SettingsUiState.KEY_AUTO_GROUP_COLLECTIONS, true)
         val holdSensitive = configPrefs.getBoolean(SettingsUiState.KEY_HOLD_SENSITIVE_MIRROR, true)
         val endpointName = aiSettingsStore.getEndpointName()
@@ -281,6 +283,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             dynamicThemeEnabled = dynamicEnabled,
             oledBlackEnabled = oledBlackEnabled,
             reduceMotionEnabled = reduceMotionEnabled,
+            use24HourFormat = use24HourFormat,
             autoGroupCollections = autoGroup,
             cloudAiEnabled = localPrefs.isCloudAiEnabled(),
             endpointName = endpointName,
@@ -565,6 +568,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setReduceMotionEnabled(enabled: Boolean) {
         ThemePreferences.setReduceMotionEnabled(appContext, enabled)
         _uiState.update { it.copy(reduceMotionEnabled = enabled) }
+    }
+
+    fun setUse24HourFormat(enabled: Boolean) {
+        ThemePreferences.setUse24HourFormat(appContext, enabled)
+        _uiState.update { it.copy(use24HourFormat = enabled) }
     }
 
     fun setAutoGroupCollections(enabled: Boolean) {
@@ -900,6 +908,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             val dynamicEnabled = dynamicAvailable && ThemePreferences.isMaterialYouEnabled(appContext)
             val oledBlackEnabled = ThemePreferences.isOledBlackEnabled(appContext)
             val reduceMotionEnabled = ThemePreferences.isReduceMotionEnabled(appContext)
+            val use24HourFormat = ThemePreferences.isUse24HourFormat(appContext)
             val autoGroup = configPrefs.getBoolean(SettingsUiState.KEY_AUTO_GROUP_COLLECTIONS, true)
             val holdSensitive = aiSettingsStore.isHoldSensitiveScreenshots()
             configPrefs.edit()
@@ -939,6 +948,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     current.dynamicThemeEnabled == dynamicEnabled &&
                     current.oledBlackEnabled == oledBlackEnabled &&
                     current.reduceMotionEnabled == reduceMotionEnabled &&
+                    current.use24HourFormat == use24HourFormat &&
                     current.autoGroupCollections == autoGroup &&
                     current.cloudAiEnabled == cloudEnabled &&
                     current.localAiEnabled == localEnabled &&
@@ -970,6 +980,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         dynamicThemeEnabled = dynamicEnabled,
                         oledBlackEnabled = oledBlackEnabled,
                         reduceMotionEnabled = reduceMotionEnabled,
+                        use24HourFormat = use24HourFormat,
                         autoGroupCollections = autoGroup,
                         cloudAiEnabled = cloudEnabled,
                         localAiEnabled = localEnabled,

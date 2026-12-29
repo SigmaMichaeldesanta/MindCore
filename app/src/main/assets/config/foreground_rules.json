@@ -1,0 +1,48 @@
+{
+  "transientSystemPackages": [
+    "com.android.systemui",
+    "android",
+    "com.google.android.gms",
+    "com.google.android.permissioncontroller",
+    "com.android.permissioncontroller",
+    "com.miui.securitycenter",
+    "com.samsung.android.game.gametools"
+  ],
+  "transientPrefixes": [
+    "com.google.android.inputmethod",
+    "com.touchtype.swiftkey",
+    "com.samsung.android.honeyboard",
+    "com.gboard",
+    "com.sohu.inputmethod",
+    "com.baidu.input"
+  ],
+  "knownGamePackagePrefixes": [
+    "com.tencent.ig",
+    "com.pubg.",
+    "com.rekoo.pubgm",
+    "com.vng.pubgmobile",
+    "com.krafton.",
+    "com.activision.callofduty",
+    "com.garena.game.",
+    "com.proxima.dfm",
+    "com.deltaforce.",
+    "com.dts.freefire",
+    "com.mihoyo.",
+    "com.hoyoverse.",
+    "com.cognosphere.",
+    "com.supercell.",
+    "com.riotgames.",
+    "com.ea.game.",
+    "com.ea.gp.",
+    "com.epicgames.",
+    "com.roblox.",
+    "com.mojang.",
+    "com.mobile.legends",
+    "com.netease.",
+    "com.gameloft.",
+    "com.rockstargames.",
+    "com.kurogame.",
+    "com.levelinfinite."
+  ],
+  "heavyAppPackagePrefixes": []
+}

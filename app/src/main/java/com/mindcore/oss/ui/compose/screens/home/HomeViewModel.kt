@@ -14,6 +14,7 @@ import com.mindcore.oss.settings.CustomCategoryItem
 import com.mindcore.oss.settings.CustomCategoryPrefs
 import com.mindcore.oss.settings.FilterBarItem
 import com.mindcore.oss.settings.GreetingPreferences
+import com.mindcore.oss.settings.ThemePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +74,7 @@ data class HomeUiState(
     val filteredMemories: List<HomeMemoryCardItem> = emptyList(),
     val failedCount: Int = 0,
     val pendingTaskCount: Int = 0,
+    val todayReminderCount: Int = 0,
     val savedTodayCount: Int = 0,
     val statusMessage: String? = null
 )
@@ -87,6 +89,7 @@ private data class HomeLoadResult(
     val greetingText: String,
     val filterBarItems: List<FilterBarItem>,
     val pendingTaskCount: Int,
+    val todayReminderCount: Int,
     val savedTodayCount: Int
 )
 
@@ -381,8 +384,30 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 val savedTodayCount = dbEntities.count { entity ->
                     dayFormat.format(Date(entity.capturedAt)) == todayKey
                 }
-                val pendingTaskCount = dbItems.sumOf { (_, meta) ->
-                    meta.third.todos.count { !it.isDone }
+                val isForToday: (String?, Long) -> Boolean = { rawIso, capturedAt ->
+                    val millis = ReminderAlarmScheduler.parseDatetimeMillis(rawIso)
+                    if (millis != null) {
+                        dayFormat.format(Date(millis)) == todayKey
+                    } else {
+                        dayFormat.format(Date(capturedAt)) == todayKey
+                    }
+                }
+                val pendingTaskCount = dbEntities.zip(dbItems).sumOf { (entity, pair) ->
+                    val (_, meta) = pair
+                    if (isForToday(entity.detectedDatetime, entity.capturedAt)) {
+                        meta.third.todos.count { !it.isDone }
+                    } else {
+                        0
+                    }
+                }
+                val todayReminderCount = dbEntities.zip(dbItems).count { (entity, pair) ->
+                    val (card, meta) = pair
+                    val (rawIso, isDismissed, mem) = meta
+                    if (isDismissed) return@count false
+                    val hasSchedule = mem.schedules.isNotEmpty()
+                    val hasDatetime = !rawIso.isNullOrBlank()
+                    if (!hasSchedule && !card.isTicket && !hasDatetime) return@count false
+                    isForToday(rawIso, entity.capturedAt)
                 }
                 val upcomingReminders = combined
                     .mapNotNull { (card, meta) ->
@@ -424,6 +449,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     greetingText = greetingText,
                     filterBarItems = filterBarItems,
                     pendingTaskCount = pendingTaskCount,
+                    todayReminderCount = todayReminderCount,
                     savedTodayCount = savedTodayCount
                 )
             }
@@ -456,6 +482,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     upcomingReminders = loaded.upcomingReminders,
                     failedCount = loaded.failedCount,
                     pendingTaskCount = loaded.pendingTaskCount,
+                    todayReminderCount = loaded.todayReminderCount,
                     savedTodayCount = loaded.savedTodayCount
                 )
             }
@@ -500,7 +527,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         fun formatReminderLabel(rawIso: String?, fallback: String): String {
             val millis = ReminderAlarmScheduler.parseDatetimeMillis(rawIso)
             return if (millis != null) {
-                SimpleDateFormat("d MMM 'at' h:mm a", Locale.getDefault()).format(Date(millis))
+                SimpleDateFormat("d MMM 'at' ${ThemePreferences.timePattern()}", Locale.getDefault()).format(Date(millis))
             } else {
                 fallback
             }
