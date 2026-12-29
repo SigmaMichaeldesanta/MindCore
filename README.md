@@ -1,6 +1,41 @@
-# MindCore
+<p align="center">
+  <img src="assets/icons/mindcore-icon-blue.png" alt="MindCore" width="128" />
+</p>
 
-Open-source Android app (`com.mindcore.oss`) for storing and searching screenshots and voice notes. Built with Kotlin, Jetpack Compose, and Material 3 as an alternative to Oppo MindSpace, MindPilot, Nothing Essential Space, and Google Pixel Screenshots.
+<h1 align="center">MindCore</h1>
+
+<p align="center">
+  Open-source Android app (<code>com.mindcore.oss</code>) for storing and searching screenshots and voice notes. Built with Kotlin, Jetpack Compose, and Material 3 as an alternative to Oppo MindSpace, MindPilot, Nothing Essential Space, and Google Pixel Screenshots.
+</p>
+
+## Screenshots
+
+<table align="center">
+  <tr>
+    <td><img src="assets/screenshots/01-home-memories.webp" alt="Home and Memories" width="260" /></td>
+    <td><img src="assets/screenshots/02-reminders.webp" alt="Reminders" width="260" /></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/03-collections-detail.webp" alt="Collections Detail" width="260" /></td>
+    <td><img src="assets/screenshots/04-chat-empty.webp" alt="Chat Empty" width="260" /></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/05-chat-conversation.webp" alt="Chat Conversation" width="260" /></td>
+    <td><img src="assets/screenshots/06-tasks.webp" alt="Tasks" width="260" /></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/07-settings-appearance.webp" alt="Settings Appearance" width="260" /></td>
+    <td><img src="assets/screenshots/08-settings-ai-models.webp" alt="Settings AI Models" width="260" /></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/09-summarizer-llm.webp" alt="Summarizer LLM" width="260" /></td>
+    <td><img src="assets/screenshots/10-ocr-engine.webp" alt="OCR Engine" width="260" /></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/11-voice-asr.webp" alt="Voice ASR" width="260" /></td>
+    <td><img src="assets/screenshots/12-engine-and-storage.webp" alt="Engine and Storage" width="260" /></td>
+  </tr>
+</table>
 
 ## Features
 
