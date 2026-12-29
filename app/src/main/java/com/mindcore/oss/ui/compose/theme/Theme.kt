@@ -36,15 +36,17 @@ fun MindCoreTheme(
     // Callers that do not pass an explicit flag (standalone recorder / alarm activities)
     // pick up the persisted preference directly.
     val useOledBlack = oledBlackEnabled ?: ThemePreferences.isOledBlackEnabled(context)
-    val useDynamic = dynamicThemeEnabled &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !(darkTheme && useOledBlack)
-    val colorScheme = when {
+    val useDynamic = dynamicThemeEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val baseColorScheme = when {
         useDynamic && darkTheme -> dynamicDarkColorScheme(context)
         useDynamic -> dynamicLightColorScheme(context)
-        darkTheme && useOledBlack -> DarkOledBlackColorScheme
         darkTheme -> DarkBlueColorScheme
         else -> LightBlueColorScheme
+    }
+    val colorScheme = if (darkTheme && useOledBlack) {
+        baseColorScheme.toOledBlack()
+    } else {
+        baseColorScheme
     }
 
     val view = LocalView.current

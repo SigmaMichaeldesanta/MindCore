@@ -1,5 +1,6 @@
 package com.mindcore.oss.ui.compose.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
@@ -232,18 +233,19 @@ val DarkBlueColorScheme = darkColorScheme(
     onTertiaryFixedVariant = DarkOnTertiaryFixedVariant
 )
 
-// OLED black variant of the dark scheme: pure black surfaces with neutral near-black containers.
-val DarkOledBlackColorScheme = DarkBlueColorScheme.copy(
+/**
+ * Converts any dark [ColorScheme] (including Material You dynamic palettes) to an OLED black
+ * variant by overriding only surface/background/container tones while keeping all accent colors.
+ */
+fun ColorScheme.toOledBlack(): ColorScheme = copy(
     background = Color(0xFF000000),
     surface = Color(0xFF000000),
     surfaceDim = Color(0xFF000000),
     surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF060A0E),
-    surfaceContainer = Color(0xFF0B1015),
-    surfaceContainerHigh = Color(0xFF11161C),
-    surfaceContainerHighest = Color(0xFF171D23),
-    surfaceBright = Color(0xFF1D242B),
-    surfaceVariant = Color(0xFF131A20),
-    inverseSurface = Color(0xFFEAF2F8),
-    inverseOnSurface = Color(0xFF1B232B)
+    surfaceContainerLow = Color(0xFF06080A),
+    surfaceContainer = Color(0xFF0B0E11),
+    surfaceContainerHigh = Color(0xFF111519),
+    surfaceContainerHighest = Color(0xFF171C21),
+    surfaceBright = Color(0xFF1D2228),
+    surfaceVariant = Color(0xFF13171C)
 )
