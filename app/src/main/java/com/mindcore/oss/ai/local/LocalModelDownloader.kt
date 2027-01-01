@@ -161,7 +161,7 @@ class LocalModelDownloader private constructor(context: Context) {
 
                     val reqBuilder = Request.Builder()
                         .url(url)
-                        .header("User-Agent", "MindCore-Android/1.5")
+                        .header("User-Agent", "MindCore-Android/1.6")
                         .get()
                     if (hfToken.isNotBlank()) {
                         reqBuilder.header("Authorization", "Bearer $hfToken")
