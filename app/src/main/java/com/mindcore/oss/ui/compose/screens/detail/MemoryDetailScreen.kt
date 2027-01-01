@@ -95,6 +95,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mindcore.oss.ai.local.SummarizationState
 import com.mindcore.oss.alarm.ReminderAlarmScheduler
 import com.mindcore.oss.data.db.MindCoreRepository
+import com.mindcore.oss.model.MemoryItem
 import com.mindcore.oss.ocr.TicketReminderExtractor
 import com.mindcore.oss.settings.CustomCategoryPrefs
 import com.mindcore.oss.settings.ThemePreferences
@@ -146,6 +147,7 @@ import java.util.TimeZone
 fun MemoryDetailScreen(
     memoryId: String,
     onBackClick: () -> Unit,
+    onOpenMemory: (String) -> Unit = {},
     onOpenFullscreenImage: (imagePath: String) -> Unit = {},
     isNewlyAnalyzed: Boolean = false,
     hideOnScrollState: HideOnScrollState = rememberHideOnScrollState(),
@@ -169,6 +171,10 @@ fun MemoryDetailScreen(
     var showDeleteTasksConfirmDialog by remember { mutableStateOf(false) }
     var pendingDateMillis by remember { mutableStateOf<Long?>(null) }
     var isGradientBorderActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(memoryId) {
+        scrollState.scrollTo(0)
+    }
 
     LaunchedEffect(memoryId, isNewlyAnalyzed) {
         viewModel.bind(memoryId, isNewlyAnalyzed = isNewlyAnalyzed)
@@ -322,7 +328,7 @@ fun MemoryDetailScreen(
                                     .expressivePressScale(heroInteraction, pressedScale = 0.98f)
                                     .clickable(
                                         interactionSource = heroInteraction,
-                                        indication = androidx.compose.material3.ripple()
+                                        indication = null
                                     ) {
                                         onOpenFullscreenImage(imagePath)
                                     }
@@ -788,14 +794,44 @@ fun MemoryDetailScreen(
                                 }
                             }
 
-                            Text(
-                                text = uiState.ocrOrTranscriptText,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = 16.sp,
-                                    lineHeight = 24.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            val fullOcrText = uiState.ocrOrTranscriptText
+                            val isOcrTruncatable = fullOcrText.length > 100
+                            var isOcrExpanded by remember(memoryId) { mutableStateOf(false) }
+                            val displayedOcrText = if (isOcrTruncatable && !isOcrExpanded) {
+                                truncatePreview(fullOcrText, maxChars = 100)
+                            } else {
+                                fullOcrText
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = displayedOcrText,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 16.sp,
+                                        lineHeight = 24.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+
+                                if (isOcrTruncatable) {
+                                    val toggleInteraction = remember { MutableInteractionSource() }
+                                    Text(
+                                        text = if (isOcrExpanded) "View Less" else "View More",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clickable(
+                                                interactionSource = toggleInteraction,
+                                                indication = null
+                                            ) {
+                                                isOcrExpanded = !isOcrExpanded
+                                            }
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
 
                             if (memory.tags.isNotEmpty()) {
                                 FlowRow(
@@ -814,6 +850,14 @@ fun MemoryDetailScreen(
                                 }
                             }
                         }
+                    }
+
+                    // ── Related Memories Box (hidden when empty) ─────────────
+                    if (uiState.relatedMemories.isNotEmpty()) {
+                        RelatedMemoriesSection(
+                            relatedMemories = uiState.relatedMemories,
+                            onOpenMemory = onOpenMemory
+                        )
                     }
                 }
             }
@@ -1909,6 +1953,115 @@ private fun AudioMemoPlayerCard(audioPath: String) {
             }
         }
     }
+}
+
+@Composable
+private fun RelatedMemoriesSection(
+    relatedMemories: List<MemoryItem>,
+    onOpenMemory: (String) -> Unit
+) {
+    MindCoreDetailSectionCard(
+        title = "Related Memories",
+        icon = MindCoreIcons.Link
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            relatedMemories.forEachIndexed { index, item ->
+                val isAudio = !item.audioPath.isNullOrBlank()
+                val thumbnailPath = if (isAudio) null else item.imagePaths.firstOrNull()
+                val metadataLine = item.summary.takeIf { it.isNotBlank() } ?: item.timestamp
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenMemory(item.id) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (thumbnailPath != null) {
+                        MemoryImageOrPlaceholder(
+                            imagePath = thumbnailPath,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(52.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MindCoreIcon(
+                                imageVector = if (isAudio) MindCoreIcons.Mic else MindCoreIcons.Image,
+                                contentDescription = if (isAudio) "Voice memo" else "Memory",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (metadataLine.isNotBlank()) {
+                            Text(
+                                text = metadataLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (item.summary.isNotBlank() && item.timestamp.isNotBlank()) {
+                            Text(
+                                text = item.timestamp,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    MindCoreIcon(
+                        imageVector = MindCoreIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                if (index < relatedMemories.lastIndex) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun truncatePreview(text: String, maxChars: Int = 100): String {
+    if (text.length <= maxChars) return text
+    val safeEnd = if (Character.isHighSurrogate(text[maxChars - 1])) {
+        maxChars - 1
+    } else {
+        maxChars
+    }
+    return text.substring(0, safeEnd).trimEnd() + "…"
 }
 
 private fun copyToClipboard(context: Context, text: String) {

@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -153,9 +154,7 @@ fun MindCoreApp(
                 currentRoute as? MindCoreRoute.MemoryDetail
             )
         }
-        var detailReturnRoute by remember {
-            mutableStateOf<MindCoreRoute>(MindCoreRoute.TopLevel)
-        }
+        val detailBackStack = remember { mutableStateListOf<MindCoreRoute>() }
 
         // Shared hide-on-scroll state for Home, Settings, and Memory Detail.
         val homeHideOnScrollState = rememberHideOnScrollState()
@@ -180,6 +179,7 @@ fun MindCoreApp(
             // Returning to the tab host: refresh tab data that may have been edited or
             // deleted from the detail screen while the tab host was covered.
             if (previous != null && currentRoute == MindCoreRoute.TopLevel) {
+                detailBackStack.clear()
                 homeViewModel.refresh()
                 remindersViewModel.refresh()
                 collectionsViewModel.refresh()
@@ -192,42 +192,96 @@ fun MindCoreApp(
                     memoryId = newlyCapturedMemoryId,
                     isNewlyAnalyzed = true
                 )
-                detailReturnRoute = MindCoreRoute.TopLevel
+                detailBackStack.clear()
                 lastDetailRoute = target
                 currentRoute = target
                 onConsumedNewCapture()
             }
         }
 
-        val navigateToMemory: (String, Boolean) -> Unit = remember(detailHideOnScrollState, currentRoute) {
+        val navigateToMemory: (String, Boolean) -> Unit = remember(detailHideOnScrollState) {
             { memoryId, isNewlyAnalyzed ->
-                detailHideOnScrollState.show()
-                val parent = when (val cur = currentRoute) {
-                    is MindCoreRoute.Search,
-                    is MindCoreRoute.Conversation,
-                    MindCoreRoute.Tasks -> cur
-                    else -> MindCoreRoute.TopLevel
+                val cur = currentRoute
+                if (cur is MindCoreRoute.MemoryDetail && cur.memoryId == memoryId) {
+                    // Avoid pushing duplicate consecutive MemoryDetail entries for the same memory.
+                } else {
+                    detailHideOnScrollState.show()
+                    when (cur) {
+                        is MindCoreRoute.MemoryDetail -> {
+                            detailBackStack.add(cur.copy(isNewlyAnalyzed = false))
+                        }
+                        is MindCoreRoute.Search,
+                        is MindCoreRoute.Conversation,
+                        MindCoreRoute.Tasks -> {
+                            detailBackStack.add(cur)
+                        }
+                        is MindCoreRoute.FullscreenImage -> {
+                            lastDetailRoute?.copy(isNewlyAnalyzed = false)?.let {
+                                detailBackStack.add(it)
+                            }
+                        }
+                        MindCoreRoute.TopLevel -> {
+                            detailBackStack.clear()
+                            detailBackStack.add(MindCoreRoute.TopLevel)
+                        }
+                    }
+                    val target = MindCoreRoute.MemoryDetail(
+                        memoryId = memoryId,
+                        isNewlyAnalyzed = isNewlyAnalyzed
+                    )
+                    lastDetailRoute = target
+                    currentRoute = target
                 }
-                detailReturnRoute = parent
-                val target = MindCoreRoute.MemoryDetail(
-                    memoryId = memoryId,
-                    isNewlyAnalyzed = isNewlyAnalyzed
-                )
-                lastDetailRoute = target
-                currentRoute = target
             }
         }
 
         val navigateBackFromCurrent: () -> Unit = {
             currentRoute = when (currentRoute) {
                 is MindCoreRoute.FullscreenImage -> {
-                    lastDetailRoute?.copy(isNewlyAnalyzed = false) ?: detailReturnRoute
+                    lastDetailRoute?.copy(isNewlyAnalyzed = false)
+                        ?: if (detailBackStack.isNotEmpty()) {
+                            val popped = detailBackStack.removeAt(detailBackStack.lastIndex)
+                            if (popped is MindCoreRoute.MemoryDetail) {
+                                val restored = popped.copy(isNewlyAnalyzed = false)
+                                lastDetailRoute = restored
+                                detailHideOnScrollState.show()
+                                restored
+                            } else {
+                                lastDetailRoute = null
+                                popped
+                            }
+                        } else {
+                            lastDetailRoute = null
+                            MindCoreRoute.TopLevel
+                        }
                 }
-                is MindCoreRoute.MemoryDetail -> detailReturnRoute
+                is MindCoreRoute.MemoryDetail -> {
+                    if (detailBackStack.isNotEmpty()) {
+                        val popped = detailBackStack.removeAt(detailBackStack.lastIndex)
+                        if (popped is MindCoreRoute.MemoryDetail) {
+                            val restored = popped.copy(isNewlyAnalyzed = false)
+                            lastDetailRoute = restored
+                            detailHideOnScrollState.show()
+                            restored
+                        } else {
+                            lastDetailRoute = null
+                            popped
+                        }
+                    } else {
+                        lastDetailRoute = null
+                        MindCoreRoute.TopLevel
+                    }
+                }
                 is MindCoreRoute.Search,
                 is MindCoreRoute.Conversation,
-                MindCoreRoute.Tasks -> MindCoreRoute.TopLevel
-                MindCoreRoute.TopLevel -> MindCoreRoute.TopLevel
+                MindCoreRoute.Tasks -> {
+                    detailBackStack.clear()
+                    MindCoreRoute.TopLevel
+                }
+                MindCoreRoute.TopLevel -> {
+                    detailBackStack.clear()
+                    MindCoreRoute.TopLevel
+                }
             }
         }
 
@@ -260,8 +314,14 @@ fun MindCoreApp(
                             when (destination) {
                                 MindCoreDestination.Memories -> {
                                     HomeScreen(
-                                        onOpenChat = { currentRoute = MindCoreRoute.Conversation },
-                                        onOpenSearch = { currentRoute = MindCoreRoute.Search },
+                                        onOpenChat = {
+                                            detailBackStack.clear()
+                                            currentRoute = MindCoreRoute.Conversation
+                                        },
+                                        onOpenSearch = {
+                                            detailBackStack.clear()
+                                            currentRoute = MindCoreRoute.Search
+                                        },
                                         onRecordVoiceMemo = onRecordVoiceMemo,
                                         onUploadImage = onUploadImage,
                                         onSeeAllReminders = {
@@ -272,6 +332,7 @@ fun MindCoreApp(
                                         },
                                         onOpenTasks = {
                                             isHomeSelectionMode = false
+                                            detailBackStack.clear()
                                             currentRoute = MindCoreRoute.Tasks
                                         },
                                         onOpenMemory = navigateToMemory,
@@ -370,7 +431,7 @@ fun MindCoreApp(
                             MindCoreRoute.Search -> {
                                 RouteOverlay {
                                     SearchScreen(
-                                        onBackClick = { currentRoute = MindCoreRoute.TopLevel },
+                                        onBackClick = navigateBackFromCurrent,
                                         onOpenMemory = { memoryId -> navigateToMemory(memoryId, false) }
                                     )
                                 }
@@ -385,7 +446,7 @@ fun MindCoreApp(
                                 RouteOverlay {
                                     ConversationScreen(
                                         uiState = chatState,
-                                        onBackClick = { currentRoute = MindCoreRoute.TopLevel },
+                                        onBackClick = navigateBackFromCurrent,
                                         onSendMessage = chatViewModel::sendMessage,
                                         onRefreshSuggestions = chatViewModel::rotateSuggestions,
                                         onToggleThinking = chatViewModel::toggleThinking,
@@ -393,6 +454,7 @@ fun MindCoreApp(
                                         onOpenMemory = { memoryId -> navigateToMemory(memoryId, false) },
                                         onOpenSettings = {
                                             settingsHideOnScrollState.show()
+                                            detailBackStack.clear()
                                             currentDestination = MindCoreDestination.Settings
                                             currentRoute = MindCoreRoute.TopLevel
                                         }
@@ -403,7 +465,7 @@ fun MindCoreApp(
                             MindCoreRoute.Tasks -> {
                                 RouteOverlay {
                                     TasksScreen(
-                                        onBackClick = { currentRoute = MindCoreRoute.TopLevel },
+                                        onBackClick = navigateBackFromCurrent,
                                         onOpenMemory = navigateToMemory
                                     )
                                 }
@@ -414,9 +476,8 @@ fun MindCoreApp(
                                     MemoryDetailScreen(
                                         memoryId = route.memoryId,
                                         isNewlyAnalyzed = route.isNewlyAnalyzed,
-                                        onBackClick = {
-                                            currentRoute = detailReturnRoute
-                                        },
+                                        onBackClick = navigateBackFromCurrent,
+                                        onOpenMemory = { relatedId -> navigateToMemory(relatedId, false) },
                                         onOpenFullscreenImage = { imagePath ->
                                             lastDetailRoute = route.copy(isNewlyAnalyzed = false)
                                             currentRoute = MindCoreRoute.FullscreenImage(
@@ -436,10 +497,7 @@ fun MindCoreApp(
                                     FullscreenImageViewer(
                                         imagePath = route.imagePath,
                                         memoryId = route.memoryId,
-                                        onDismiss = {
-                                            currentRoute = lastDetailRoute?.copy(isNewlyAnalyzed = false)
-                                                ?: MindCoreRoute.TopLevel
-                                        },
+                                        onDismiss = navigateBackFromCurrent,
                                         sharedTransitionScope = this@SharedTransitionLayout,
                                         animatedVisibilityScope = this@AnimatedContent
                                     )

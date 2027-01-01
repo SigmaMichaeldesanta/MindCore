@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import org.json.JSONArray
 import java.io.File
 
@@ -455,6 +456,264 @@ class MindCoreRepository private constructor(context: Context) {
             if (ocrLower.contains(token)) score += 1.0
         }
         return score
+    }
+
+    // -------------------------------------------------------------------------
+    // Related Memories (Zero-Model Hybrid Ranking) & Canonical Tags
+    // -------------------------------------------------------------------------
+
+    fun getTopCanonicalTags(limit: Int = 25): List<String> {
+        if (limit <= 0) return emptyList()
+        val rawTagStrings = mutableListOf<String>()
+        readableDb().rawQuery(
+            "SELECT tags FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE tags != ''",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                rawTagStrings.add(cursor.getString(0).orEmpty())
+            }
+        }
+        return RelatedMemoriesRanker.computeTopCanonicalTags(rawTagStrings.asSequence(), limit)
+    }
+
+    fun getRelatedScreenshots(screenshotId: Long, limit: Int = 5): List<ScreenshotEntity> {
+        if (limit <= 0) return emptyList()
+        val target = getScreenshotById(screenshotId) ?: return emptyList()
+
+        val targetTags = RelatedMemoriesRanker.normalizeTags(target.tags).toSet()
+        val queryTerms = RelatedMemoriesRanker.extractQueryTerms(target)
+        // Early exit if target can never satisfy the gate (1 shared tag OR 2 content terms).
+        if (targetTags.isEmpty() && queryTerms.size < 2) return emptyList()
+
+        val db = readableDb()
+
+        // Lightweight corpus scan for tag IDF and exact tag-sharing candidate IDs
+        // (catches short/symbol tags like "ai", "go", "c++" that FTS tokenization drops).
+        val corpus = mutableListOf<RelatedMemoriesRanker.CorpusRow>()
+        val tagSharingIds = LinkedHashSet<Long>()
+        db.rawQuery(
+            "SELECT id, tags, category, captured_at FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS}",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val normalizedTags = RelatedMemoriesRanker.normalizeTags(cursor.getString(1).orEmpty()).toSet()
+                val category = cursor.getString(2).orEmpty()
+                val capturedAt = cursor.getLong(3)
+                corpus.add(
+                    RelatedMemoriesRanker.CorpusRow(
+                        id = id,
+                        normalizedTags = normalizedTags,
+                        category = category,
+                        capturedAt = capturedAt
+                    )
+                )
+                if (id != screenshotId && targetTags.isNotEmpty() && normalizedTags.any { it in targetTags }) {
+                    tagSharingIds.add(id)
+                }
+            }
+        }
+        if (corpus.size <= 1) return emptyList()
+
+        val tagIdf = RelatedMemoriesRanker.computeTagIdf(corpus)
+        val candidatesById = LinkedHashMap<Long, RelatedMemoriesRanker.CandidateInput>()
+
+        if (queryTerms.isNotEmpty()) {
+            val ftsCandidateLimit = maxOf(RelatedMemoriesRanker.MAX_FTS5_CANDIDATES_MIN, limit * 12)
+            val retrieved = queryRelatedCandidates(db, screenshotId, queryTerms, ftsCandidateLimit)
+            for (item in retrieved) {
+                if (item.entity.id != screenshotId && File(item.entity.filePath).exists()) {
+                    candidatesById[item.entity.id] = item
+                }
+            }
+        }
+
+        // Union in any exact tag-sharing candidates not already fetched via FTS/LIKE.
+        val missingTagIds = tagSharingIds.filter { it !in candidatesById }
+        if (missingTagIds.isNotEmpty()) {
+            for (entity in getScreenshotsByIds(db, missingTagIds)) {
+                if (entity.id != screenshotId && File(entity.filePath).exists()) {
+                    candidatesById[entity.id] = RelatedMemoriesRanker.CandidateInput(
+                        entity = entity,
+                        fts5PositiveBm25 = null
+                    )
+                }
+            }
+        }
+
+        if (candidatesById.isEmpty()) return emptyList()
+
+        val sharedCollectionIds = getSharedCollectionScreenshotIds(db, screenshotId)
+
+        return RelatedMemoriesRanker.rankCandidates(
+            target = target,
+            queryTerms = queryTerms,
+            candidates = candidatesById.values.toList(),
+            corpusSize = corpus.size,
+            tagIdf = tagIdf,
+            sharedCollectionIds = sharedCollectionIds,
+            limit = limit
+        )
+    }
+
+    private fun queryRelatedCandidates(
+        db: SQLiteDatabase,
+        excludeId: Long,
+        queryTerms: List<String>,
+        fts5Limit: Int
+    ): List<RelatedMemoriesRanker.CandidateInput> {
+        if (queryTerms.isEmpty()) return emptyList()
+        return when (resolveFtsMode(db)) {
+            MindCoreDbHelper.FtsMode.FTS5 -> {
+                val fts5Query = RelatedMemoriesRanker.buildFts5Query(queryTerms)
+                if (fts5Query.isEmpty()) return emptyList()
+                val sql = """
+                    SELECT s.*, bm25(${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS}, 10.0, 8.0, 4.0, 0.0) AS fts_bm25
+                    FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} fts
+                    JOIN ${MindCoreDbHelper.TABLE_SCREENSHOTS} s ON s.id = fts.rowid
+                    WHERE ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} MATCH ?
+                      AND s.id != ?
+                    ORDER BY bm25(${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS}, 10.0, 8.0, 4.0, 0.0) ASC, s.captured_at DESC
+                    LIMIT ?
+                """.trimIndent()
+                try {
+                    val list = mutableListOf<RelatedMemoriesRanker.CandidateInput>()
+                    db.rawQuery(sql, arrayOf(fts5Query, excludeId.toString(), fts5Limit.toString())).use { cursor ->
+                        val bm25Idx = cursor.getColumnIndexOrThrow("fts_bm25")
+                        while (cursor.moveToNext()) {
+                            val rawBm25 = cursor.getDouble(bm25Idx)
+                            list.add(
+                                RelatedMemoriesRanker.CandidateInput(
+                                    entity = cursor.toScreenshotEntity(),
+                                    fts5PositiveBm25 = maxOf(0.0, -rawBm25)
+                                )
+                            )
+                        }
+                    }
+                    list
+                } catch (_: SQLiteException) {
+                    queryRelatedCandidatesWithLike(db, excludeId, queryTerms)
+                }
+            }
+
+            MindCoreDbHelper.FtsMode.FTS4 -> {
+                val fts4Query = RelatedMemoriesRanker.buildFts4Query(queryTerms)
+                if (fts4Query.isEmpty()) return emptyList()
+                val sql = """
+                    SELECT s.*
+                    FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} fts
+                    JOIN ${MindCoreDbHelper.TABLE_SCREENSHOTS} s ON s.id = fts.docid
+                    WHERE ${MindCoreDbHelper.TABLE_SCREENSHOTS_FTS} MATCH ?
+                      AND s.id != ?
+                """.trimIndent()
+                try {
+                    val list = mutableListOf<RelatedMemoriesRanker.CandidateInput>()
+                    db.rawQuery(sql, arrayOf(fts4Query, excludeId.toString())).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            list.add(
+                                RelatedMemoriesRanker.CandidateInput(
+                                    entity = cursor.toScreenshotEntity(),
+                                    fts5PositiveBm25 = null
+                                )
+                            )
+                        }
+                    }
+                    list
+                } catch (_: SQLiteException) {
+                    queryRelatedCandidatesWithLike(db, excludeId, queryTerms)
+                }
+            }
+
+            MindCoreDbHelper.FtsMode.NONE -> {
+                queryRelatedCandidatesWithLike(db, excludeId, queryTerms)
+            }
+        }
+    }
+
+    private fun queryRelatedCandidatesWithLike(
+        db: SQLiteDatabase,
+        excludeId: Long,
+        queryTerms: List<String>
+    ): List<RelatedMemoriesRanker.CandidateInput> {
+        if (queryTerms.isEmpty()) return emptyList()
+        val clauses = queryTerms.joinToString(" OR ") {
+            "(title LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')"
+        }
+        val args = Array(1 + queryTerms.size * 3) { idx ->
+            if (idx == 0) excludeId.toString()
+            else RelatedMemoriesRanker.escapeLikeArg(queryTerms[(idx - 1) / 3])
+        }
+        val sql = """
+            SELECT *
+            FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS}
+            WHERE id != ?
+              AND ($clauses)
+        """.trimIndent()
+        val list = mutableListOf<RelatedMemoriesRanker.CandidateInput>()
+        db.rawQuery(sql, args).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    RelatedMemoriesRanker.CandidateInput(
+                        entity = cursor.toScreenshotEntity(),
+                        fts5PositiveBm25 = null
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun getScreenshotsByIds(db: SQLiteDatabase, ids: List<Long>): List<ScreenshotEntity> {
+        if (ids.isEmpty()) return emptyList()
+        val list = mutableListOf<ScreenshotEntity>()
+        for (chunk in ids.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
+            db.rawQuery(
+                "SELECT * FROM ${MindCoreDbHelper.TABLE_SCREENSHOTS} WHERE id IN ($placeholders)",
+                args
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    list.add(cursor.toScreenshotEntity())
+                }
+            }
+        }
+        return list
+    }
+
+    private fun getSharedCollectionScreenshotIds(db: SQLiteDatabase, screenshotId: Long): Set<Long> {
+        val collectionIds = mutableListOf<Long>()
+        db.rawQuery(
+            "SELECT collection_id FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS} WHERE screenshot_id = ?",
+            arrayOf(screenshotId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                collectionIds.add(cursor.getLong(0))
+            }
+        }
+        if (collectionIds.isEmpty()) return emptySet()
+
+        val sharedIds = HashSet<Long>()
+        for (chunk in collectionIds.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = Array(chunk.size + 1) { idx ->
+                if (idx == 0) screenshotId.toString() else chunk[idx - 1].toString()
+            }
+            db.rawQuery(
+                """
+                SELECT DISTINCT screenshot_id
+                FROM ${MindCoreDbHelper.TABLE_COLLECTION_ITEMS}
+                WHERE screenshot_id != ?
+                  AND collection_id IN ($placeholders)
+                """.trimIndent(),
+                args
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    sharedIds.add(cursor.getLong(0))
+                }
+            }
+        }
+        return sharedIds
     }
 
     // -------------------------------------------------------------------------

@@ -48,7 +48,7 @@
 
         <activity-alias
             android:name=".ui.main.MainActivityOlive"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_olive"
             android:label="@string/app_name"
@@ -62,7 +62,7 @@
 
         <activity-alias
             android:name=".ui.main.MainActivityBlue"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue"
             android:label="@string/app_name"

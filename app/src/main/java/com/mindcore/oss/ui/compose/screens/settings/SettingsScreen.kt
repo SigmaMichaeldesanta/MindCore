@@ -85,7 +85,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +101,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -1402,7 +1402,7 @@ private fun ThemeModeSegmentedPill(
                         .selectable(
                             selected = selected,
                             interactionSource = segmentInteraction,
-                            indication = ripple(bounded = true),
+                            indication = null,
                             role = Role.RadioButton,
                             onClick = { onThemeModeSelected(mode) }
                         ),
@@ -1526,7 +1526,7 @@ private fun AppIconSectionCard(
                 .expressivePressScale(interactionSource, pressedScale = 0.985f)
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(),
+                    indication = null,
                     onClick = onClick
                 )
                 .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1664,6 +1664,7 @@ private fun AppIconOptionTile(
     val containerColor by animateColorAsState(
         targetValue = if (selected) {
             colorScheme.primaryContainer.copy(alpha = 0.55f)
+                .compositeOver(colorScheme.surfaceContainer)
         } else {
             colorScheme.surfaceContainer
         },
@@ -1685,14 +1686,14 @@ private fun AppIconOptionTile(
         color = containerColor,
         contentColor = colorScheme.onSurface,
         border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
-        tonalElevation = if (selected) 3.dp else 0.dp,
-        shadowElevation = if (selected) 4.dp else 0.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .clip(cardShape)
             .expressivePressScale(interactionSource, pressedScale = 0.96f)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             )
     ) {
@@ -1710,7 +1711,7 @@ private fun AppIconOptionTile(
                 Surface(
                     shape = iconShape,
                     color = Color.Black,
-                    shadowElevation = if (selected) 6.dp else 2.dp,
+                    shadowElevation = 0.dp,
                     border = BorderStroke(
                         width = if (selected) 1.5.dp else 1.dp,
                         color = if (selected) {
@@ -2078,7 +2079,7 @@ private fun AiOverviewNavRow(
             .expressivePressScale(interactionSource, pressedScale = 0.99f)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             )
             .padding(vertical = 8.dp),
@@ -3088,7 +3089,7 @@ private fun OcrAsrSegmentedTabs(
                             .selectable(
                                 selected = selected,
                                 interactionSource = interactionSource,
-                                indication = ripple(bounded = true),
+                                indication = null,
                                 role = Role.Tab,
                                 onClick = { onTabSelected(tab) }
                             ),

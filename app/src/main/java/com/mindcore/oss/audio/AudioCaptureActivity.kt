@@ -47,7 +47,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -949,7 +948,7 @@ private fun RecorderControlDock(
                         .clickable(
                             enabled = !isSaving,
                             interactionSource = discardInteraction,
-                            indication = ripple(),
+                            indication = null,
                             onClick = onDiscard
                         )
                         .semantics { contentDescription = discardDescription },
@@ -987,7 +986,7 @@ private fun RecorderControlDock(
                     .clickable(
                         enabled = !isSaving,
                         interactionSource = primaryInteraction,
-                        indication = ripple(),
+                        indication = null,
                         onClick = onPrimaryAction
                     )
                     .semantics { contentDescription = primaryLabel },

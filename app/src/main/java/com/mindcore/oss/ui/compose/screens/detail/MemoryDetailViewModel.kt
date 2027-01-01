@@ -66,7 +66,8 @@ data class MemoryDetailUiState(
     val borderAnimationTrigger: Int = 0,
     val statusBannerMessage: String? = null,
     val summarizationState: SummarizationState = SummarizationState.Idle,
-    val isLocalModelReady: Boolean = false
+    val isLocalModelReady: Boolean = false,
+    val relatedMemories: List<MemoryItem> = emptyList()
 ) {
     val ocrOrTranscriptText: String
         get() {
@@ -153,6 +154,7 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
         activeMemoryId = memoryId
         if (isNewTarget) {
             lastObservedStatus = null
+            _uiState.update { it.copy(relatedMemories = emptyList()) }
             loadMemory(memoryId, isInitialOpen = true, forceBorderAnim = isNewlyAnalyzed)
         } else {
             loadMemory(memoryId, isInitialOpen = false, forceBorderAnim = isNewlyAnalyzed)
@@ -190,6 +192,8 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
                 val memberships = repo.getCollectionMembershipsForScreenshot(entity.id)
                 val assignedIds = memberships.map { it.collectionId }.toSet()
                 val available = repo.getAllCollections().filter { it.id !in assignedIds }
+                val relatedMemories = repo.getRelatedScreenshots(entity.id, limit = 5)
+                    .map { it.toMemoryItem() }
                 val isAudio = entity.isAudioMemo()
                 val resolvedImage = if (!isAudio) {
                     entity.filePath.takeIf { it.isNotBlank() && File(it).exists() }
@@ -276,7 +280,8 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
                         borderAnimationTrigger = nextTrigger,
                         statusBannerMessage = prev.statusBannerMessage,
                         summarizationState = prev.summarizationState,
-                        isLocalModelReady = localModelReady
+                        isLocalModelReady = localModelReady,
+                        relatedMemories = relatedMemories
                     )
                 }
             } else {
@@ -626,6 +631,7 @@ class MemoryDetailViewModel(application: Application) : AndroidViewModel(applica
                     statusBannerMessage = "Category set to $display"
                 )
             }
+            loadMemory(entity.id.toString(), isInitialOpen = false)
         }
     }
 

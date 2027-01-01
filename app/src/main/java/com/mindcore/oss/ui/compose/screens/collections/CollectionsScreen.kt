@@ -37,7 +37,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -408,7 +407,7 @@ private fun FeaturedCollectionCard(
             .clip(MindCoreShapeTokens.Card)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Card,
@@ -562,7 +561,7 @@ private fun CollectionGridCard(
             .clip(MindCoreShapeTokens.Card)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Card,

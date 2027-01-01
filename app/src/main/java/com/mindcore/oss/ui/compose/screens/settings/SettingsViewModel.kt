@@ -104,7 +104,7 @@ data class SettingsUiState(
     // Custom categories summary
     val customCategoryCount: Int = 0,
     // Launcher app icon variant
-    val selectedAppIcon: AppIconVariant = AppIconVariant.OLIVE
+    val selectedAppIcon: AppIconVariant = AppIconVariant.BLUE
 ) {
     val selectedCloudModelLabel: String
         get() {

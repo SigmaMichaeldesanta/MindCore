@@ -117,13 +117,16 @@ class MapReduceSummarizer private constructor(context: Context) {
                 return@withLock Result.failure(IllegalStateException(msg))
             }
 
+            val existingTags = runCatching {
+                repository.getTopCanonicalTags(limit = LOCAL_EXISTING_TAGS_LIMIT)
+            }.getOrDefault(emptyList())
             val chunks = splitIntoChunks(rawText, MAX_CHUNK_CHARS, CHUNK_OVERLAP_CHARS)
             val startMs = System.currentTimeMillis()
             val completed = if (chunks.size == 1) {
                 _state.value = SummarizationState.SummarizingChunk(1, 1)
                 val singleOutput = engine.generateText(
                     spec = model,
-                    systemPrompt = SharedSummaryPrompt.localFinalReduceSystemPrompt(),
+                    systemPrompt = SharedSummaryPrompt.localFinalReduceSystemPrompt(existingTags),
                     userPrompt = "Summarize this captured note/screenshot text into JSON:\n\n${chunks.first()}",
                     maxOutputTokens = MAX_OUTPUT_TOKENS,
                     isBackgroundTask = isBackgroundTask
@@ -164,7 +167,7 @@ class MapReduceSummarizer private constructor(context: Context) {
 
                 val finalOutput = engine.generateText(
                     spec = model,
-                    systemPrompt = SharedSummaryPrompt.localFinalReduceSystemPrompt(),
+                    systemPrompt = SharedSummaryPrompt.localFinalReduceSystemPrompt(existingTags),
                     userPrompt = "Merge and deduplicate these notes into final JSON:\n\n$mergedBullets",
                     maxOutputTokens = MAX_OUTPUT_TOKENS,
                     isBackgroundTask = isBackgroundTask
@@ -841,6 +844,7 @@ class MapReduceSummarizer private constructor(context: Context) {
         private const val MAX_CHUNK_CHARS = 1900   // ~550 tokens
         private const val CHUNK_OVERLAP_CHARS = 140 // ~40 tokens
         private const val MAX_OUTPUT_TOKENS = 256
+        private const val LOCAL_EXISTING_TAGS_LIMIT = 15
         private const val MAX_INFERRED_TODO_CHARS = 100
         private const val THERMAL_YIELD_MS = 100L
         private val STOPWORDS = setOf(

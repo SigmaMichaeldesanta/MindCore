@@ -39,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -417,7 +416,7 @@ private fun SuggestedQueryCard(
             .expressivePressScale(interactionSource, pressedScale = 0.98f)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Box,
@@ -750,7 +749,7 @@ private fun ChatComposerBar(
                                 .clickable(
                                     enabled = canSend,
                                     interactionSource = sendInteraction,
-                                    indication = ripple(),
+                                    indication = null,
                                     onClick = onSendClick
                                 ),
                             contentAlignment = Alignment.Center

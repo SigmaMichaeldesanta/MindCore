@@ -40,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -156,7 +155,7 @@ fun MindCoreChip(
             .expressivePressScale(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             )
     } else {
@@ -306,7 +305,7 @@ fun MemoryFeedCard(
             .expressivePressScale(interactionSource, pressedScale = 0.98f)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             )
     }
@@ -804,7 +803,7 @@ fun MindCoreFilterChip(
             .expressivePressScale(interactionSource, pressedScale = 0.96f)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Pill,

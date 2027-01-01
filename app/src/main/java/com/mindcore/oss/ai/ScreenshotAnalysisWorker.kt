@@ -94,10 +94,13 @@ class ScreenshotAnalysisWorker(
         }
 
         val existingCollections = repo.getAllCollectionNames()
+        val existingTags = runCatching {
+            repo.getTopCanonicalTags(limit = 25)
+        }.getOrDefault(emptyList())
         val customCategories = runCatching {
             CustomCategoryPrefs.getCustomCategories(applicationContext)
         }.getOrDefault(emptyList())
-        val analyzer: ScreenshotAiAnalyzer = OpenAiCompatibleAnalyzer(
+        val analyzer = OpenAiCompatibleAnalyzer(
             chatCompletionsUrl = cloudConfig.chatCompletionsUrl,
             apiKey = cloudConfig.apiKey,
             modelId = cloudConfig.selectedModelId,
@@ -109,7 +112,8 @@ class ScreenshotAnalysisWorker(
             mimeType = compressed.mimeType,
             ocrText = screenshot.ocrText,
             existingCollections = existingCollections,
-            sourcePackage = screenshot.sourcePackage
+            sourcePackage = screenshot.sourcePackage,
+            existingTags = existingTags
         )
 
         return analysisResult.fold(

@@ -36,6 +36,22 @@ class OpenAiCompatibleAnalyzer(
         ocrText: String,
         existingCollections: List<String>,
         sourcePackage: String?
+    ): Result<ScreenshotAnalysisResult> = analyzeScreenshot(
+        compressedImageBase64 = compressedImageBase64,
+        mimeType = mimeType,
+        ocrText = ocrText,
+        existingCollections = existingCollections,
+        sourcePackage = sourcePackage,
+        existingTags = emptyList()
+    )
+
+    suspend fun analyzeScreenshot(
+        compressedImageBase64: String,
+        mimeType: String,
+        ocrText: String,
+        existingCollections: List<String>,
+        sourcePackage: String?,
+        existingTags: List<String>
     ): Result<ScreenshotAnalysisResult> = withContext(Dispatchers.IO) {
         runCatching {
             val currentDate = SimpleDateFormat("yyyy-MM-dd (EEEE)", Locale.US).format(Date())
@@ -67,7 +83,7 @@ class OpenAiCompatibleAnalyzer(
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", SharedSummaryPrompt.cloudAnalyzeSystemPrompt(customCategories))
+                    put("content", SharedSummaryPrompt.cloudAnalyzeSystemPrompt(customCategories, existingTags))
                 })
                 put(JSONObject().apply {
                     put("role", "user")
@@ -147,10 +163,11 @@ class OpenAiCompatibleAnalyzer(
 
     suspend fun analyzeTranscript(
         transcript: String,
-        existingCollections: List<String>
+        existingCollections: List<String>,
+        existingTags: List<String> = emptyList()
     ): Result<ScreenshotAnalysisResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val rawJson = summarizeTranscriptWithChat(transcript, existingCollections)
+            val rawJson = summarizeTranscriptWithChat(transcript, existingCollections, existingTags)
             val parsed = parseAnalysisResult(rawJson, existingCollections, fallbackTitle = "Voice Memo")
             if (parsed.transcript.isNullOrBlank()) {
                 parsed.copy(transcript = transcript)
@@ -164,7 +181,8 @@ class OpenAiCompatibleAnalyzer(
         audioFile: File,
         audioBase64Wav: String,
         baseUrl: String,
-        existingCollections: List<String>
+        existingCollections: List<String>,
+        existingTags: List<String> = emptyList()
     ): Result<ScreenshotAnalysisResult> = withContext(Dispatchers.IO) {
         runCatching {
             val currentDate = SimpleDateFormat("yyyy-MM-dd (EEEE)", Locale.US).format(Date())
@@ -191,10 +209,11 @@ class OpenAiCompatibleAnalyzer(
                 })
             }
 
+            val audioSystemPrompt = SharedSummaryPrompt.cloudAudioAnalyzeSystemPrompt(customCategories, existingTags)
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", AUDIO_ANALYZE_SYSTEM_PROMPT)
+                    put("content", audioSystemPrompt)
                 })
                 put(JSONObject().apply {
                     put("role", "user")
@@ -216,11 +235,11 @@ class OpenAiCompatibleAnalyzer(
                     throw primaryError
                 }
                 if (chatCompletionsUrl.contains("generativelanguage.googleapis.com", ignoreCase = true)) {
-                    executeGeminiNativeAudioAnalysis(audioBase64Wav, promptText)
+                    executeGeminiNativeAudioAnalysis(audioBase64Wav, promptText, existingTags)
                 } else {
                     val transcriptText = executeWhisperTranscription(audioFile, baseUrl)
                     fallbackTranscript = transcriptText
-                    summarizeTranscriptWithChat(transcriptText, existingCollections)
+                    summarizeTranscriptWithChat(transcriptText, existingCollections, existingTags)
                 }
             }
 
@@ -299,12 +318,24 @@ class OpenAiCompatibleAnalyzer(
         }
     }
 
-    private fun executeGeminiNativeAudioAnalysis(audioBase64Wav: String, promptText: String): String {
+    private fun executeGeminiNativeAudioAnalysis(
+        audioBase64Wav: String,
+        promptText: String,
+        existingTags: List<String> = emptyList()
+    ): String {
         val cleanModel = modelId.substringAfterLast('/').ifBlank { "gemini-2.0-flash" }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
         val payload = JSONObject().apply {
             put("systemInstruction", JSONObject().apply {
-                put("parts", JSONArray().put(JSONObject().put("text", AUDIO_ANALYZE_SYSTEM_PROMPT)))
+                put(
+                    "parts",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "text",
+                            SharedSummaryPrompt.cloudAudioAnalyzeSystemPrompt(customCategories, existingTags)
+                        )
+                    )
+                )
             })
             put("contents", JSONArray().put(JSONObject().apply {
                 put("parts", JSONArray().apply {
@@ -372,7 +403,11 @@ class OpenAiCompatibleAnalyzer(
         }
     }
 
-    private fun summarizeTranscriptWithChat(transcript: String, existingCollections: List<String>): String {
+    private fun summarizeTranscriptWithChat(
+        transcript: String,
+        existingCollections: List<String>,
+        existingTags: List<String> = emptyList()
+    ): String {
         val currentDate = SimpleDateFormat("yyyy-MM-dd (EEEE)", Locale.US).format(Date())
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
         val userText = buildString {
@@ -385,7 +420,7 @@ class OpenAiCompatibleAnalyzer(
         val messages = JSONArray().apply {
             put(JSONObject().apply {
                 put("role", "system")
-                put("content", AUDIO_ANALYZE_SYSTEM_PROMPT)
+                put("content", SharedSummaryPrompt.cloudAudioAnalyzeSystemPrompt(customCategories, existingTags))
             })
             put(JSONObject().apply {
                 put("role", "user")
@@ -588,25 +623,8 @@ class OpenAiCompatibleAnalyzer(
         private val ANALYZE_SYSTEM_PROMPT: String
             get() = SharedSummaryPrompt.cloudAnalyzeSystemPrompt()
 
-        private val AUDIO_ANALYZE_SYSTEM_PROMPT = """
-            You are a personal voice-memo transcription and memory extraction engine.
-            Transcribe the spoken audio faithfully word-for-word, summarize it, and extract structured metadata:
-            - If the user mentions an upcoming event, appointment, flight, meeting, or deadline (resolve relative dates like "today", "tomorrow", or weekdays using current_date, and infer missing year from current_year), populate "detected_datetime" (ISO-8601 YYYY-MM-DDTHH:MM:SS or YYYY-MM-DD) and a concise single-line "reminder_snippet".
-            - If the user dictates tasks, reminders to do, or a shopping list, extract each task into "todo_items".
-            Return ONLY a valid JSON object matching this exact schema:
-            {
-              "transcript": "string (accurate verbatim transcript of the speech)",
-              "title": "string (short, descriptive, <= 60 chars)",
-              "summary": "string (1-2 clear sentences summarizing key points)",
-              "category": "one of: shopping | receipt_finance | event_ticket | article_note | social_media | chat_message | code_tech | document_id | other",
-              "tags": ["3 to 5 lowercase tags"],
-              "detected_datetime": "ISO-8601 date/time string if mentioned, or null",
-              "reminder_snippet": "concise 1-line reminder snippet if a meeting/event/time/task deadline is mentioned, else null",
-              "todo_items": ["individual tasks or shopping items if dictated, else empty array []"],
-              "matched_collections": ["zero or more exact names from the provided existing_collections list"]
-            }
-            Do not include markdown formatting or extra commentary outside the JSON object.
-        """.trimIndent()
+        private val AUDIO_ANALYZE_SYSTEM_PROMPT: String
+            get() = SharedSummaryPrompt.cloudAudioAnalyzeSystemPrompt()
 
         private val COLLECTION_SYSTEM_PROMPT = """
             You are a screenshot collection classifier.

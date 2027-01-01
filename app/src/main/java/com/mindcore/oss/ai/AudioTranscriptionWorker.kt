@@ -99,6 +99,9 @@ class AudioTranscriptionWorker(
 
         val audioBase64 = Base64.encodeToString(audioFile.readBytes(), Base64.NO_WRAP)
         val existingCollections = repo.getAllCollectionNames()
+        val existingTags = runCatching {
+            repo.getTopCanonicalTags(limit = 25)
+        }.getOrDefault(emptyList())
         val customCategories = runCatching {
             CustomCategoryPrefs.getCustomCategories(applicationContext)
         }.getOrDefault(emptyList())
@@ -113,7 +116,8 @@ class AudioTranscriptionWorker(
             audioFile = audioFile,
             audioBase64Wav = audioBase64,
             baseUrl = cloudConfig.baseUrl,
-            existingCollections = existingCollections
+            existingCollections = existingCollections,
+            existingTags = existingTags
         )
 
         return handleCloudAnalysisResult(
@@ -191,6 +195,9 @@ class AudioTranscriptionWorker(
         // Send only transcribed text (never raw audio) to Cloud AI or local Summarizer LLM.
         if (cloudEnabled) {
             val existingCollections = repo.getAllCollectionNames()
+            val existingTags = runCatching {
+                repo.getTopCanonicalTags(limit = 25)
+            }.getOrDefault(emptyList())
             val customCategories = runCatching {
                 CustomCategoryPrefs.getCustomCategories(applicationContext)
             }.getOrDefault(emptyList())
@@ -202,7 +209,8 @@ class AudioTranscriptionWorker(
             )
             val cloudSummary = analyzer.analyzeTranscript(
                 transcript = transcriptText,
-                existingCollections = existingCollections
+                existingCollections = existingCollections,
+                existingTags = existingTags
             )
             if (cloudSummary.isSuccess) {
                 val cloudName = cloudConfig.selectedModelId.substringAfterLast('/').trim().ifBlank { "Cloud Model" }

@@ -43,7 +43,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -380,7 +379,7 @@ fun MindCorePillActionButton(
             .expressivePressScale(interactionSource, pressedScale = 0.96f)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 onClick = onClick
             ),
         shape = MindCoreShapeTokens.Pill,
@@ -594,7 +593,7 @@ fun MindCoreMultiSelectDock(
                             .clickable(
                                 enabled = deleteEnabled,
                                 interactionSource = deleteInteraction,
-                                indication = ripple(),
+                                indication = null,
                                 onClick = onDeleteClick
                             ),
                         contentAlignment = Alignment.Center

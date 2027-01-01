@@ -15,15 +15,15 @@ enum class AppIconVariant(
     val alias: String,
     @DrawableRes val previewRes: Int
 ) {
-    OLIVE(
-        title = "Muted Olive Green",
-        alias = "com.mindcore.oss.ui.main.MainActivityOlive",
-        previewRes = R.drawable.ic_app_icon_olive
-    ),
     BLUE(
         title = "Blue",
         alias = "com.mindcore.oss.ui.main.MainActivityBlue",
         previewRes = R.drawable.ic_app_icon_blue
+    ),
+    OLIVE(
+        title = "Muted Olive Green",
+        alias = "com.mindcore.oss.ui.main.MainActivityOlive",
+        previewRes = R.drawable.ic_app_icon_olive
     ),
     RGBY(
         title = "RGBY",
@@ -48,7 +48,7 @@ object AppIconManager {
     /**
      * Returns the currently active [AppIconVariant] by checking actual enabled component states
      * via [PackageManager.getComponentEnabledSetting], falling back to SharedPreferences, and
-     * defaulting to [AppIconVariant.OLIVE].
+     * defaulting to [AppIconVariant.BLUE].
      */
     fun getSelectedIcon(context: Context): AppIconVariant {
         val appContext = context.applicationContext
@@ -64,7 +64,7 @@ object AppIconManager {
 
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedName = prefs.getString(KEY_SELECTED_ICON, null)
-        return AppIconVariant.fromName(savedName) ?: AppIconVariant.OLIVE
+        return AppIconVariant.fromName(savedName) ?: AppIconVariant.BLUE
     }
 
     /**
